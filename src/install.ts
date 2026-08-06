@@ -81,6 +81,23 @@ export function hudFlag(): string {
   return `--extra-cmd '${hudLauncherPath()}'`;
 }
 
+/**
+ * Add the flag to an existing statusline command, in the right place.
+ *
+ * claude-hud's own installer produces `bash -c '…exec node …/index.js'`. Appending after the
+ * closing quote passes the flag to **bash**, not to claude-hud — it becomes `$0` for the
+ * wrapped script and is silently dropped, with the segment simply never appearing. So for a
+ * quote-wrapped command the flag has to be spliced inside, before the final quote, using
+ * double quotes since single quotes cannot nest there.
+ */
+export function withHudFlag(command: string, launcher: string = hudLauncherPath()): string {
+  const trailingQuote = /'(\s*)$/;
+  if (trailingQuote.test(command)) {
+    return command.replace(trailingQuote, ` --extra-cmd "${launcher}"'$1`);
+  }
+  return `${command} --extra-cmd '${launcher}'`;
+}
+
 export interface InstallResult {
   changed: boolean;
   message: string;
@@ -218,7 +235,7 @@ export function installStatusline(settingsPath: string = settingsFile()): Instal
   }
 
   copyFileSync(settingsPath, `${settingsPath}.cache-countdown.bak`);
-  statusLine.command = `${statusLine.command} ${hudFlag()}`;
+  statusLine.command = withHudFlag(statusLine.command);
   writeFileSync(settingsPath, `${JSON.stringify(settings, null, 2)}\n`);
   return {
     changed: true,
@@ -234,6 +251,7 @@ export function uninstallStatusline(settingsPath: string = settingsFile()): Inst
     return { changed: false, message: 'no statusLine.command' };
   }
   const stripped = statusLine.command
+    .replace(/\s*--extra-cmd(=|\s+)"[^"]*cache-countdown-hud\.sh"/g, '')
     .replace(/\s*--extra-cmd(=|\s+)'[^']*cache-countdown-hud\.sh'/g, '')
     .replace(/\s*--extra-cmd(=|\s+)\S*cache-countdown-hud\.sh/g, '')
     .replace(/\s*--extra-cmd(=|\s+)'[^']*cli\.js hud'/g, '')

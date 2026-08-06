@@ -7,6 +7,7 @@ import { acquireLock, releaseLock } from '../src/daemon.js';
 import { parseHookInput, ttyFromAncestors } from '../src/hooks.js';
 import {
   hudLauncherScript,
+  withHudFlag,
   writeHudLauncher,
   installHooks,
   installStatusline,
@@ -90,6 +91,29 @@ function settingsAt(home: string, body: unknown): string {
   writeFileSync(path, `${JSON.stringify(body, null, 2)}\n`);
   return path;
 }
+
+/**
+ * The bug this pins: claude-hud's installer produces `bash -c '…'`, and appending the flag
+ * after the closing quote hands it to bash as $0 instead of to claude-hud. The segment then
+ * never appears, with no error anywhere. Verified against the real statusline before the fix.
+ */
+test('the flag is spliced inside a bash -c wrapper, not appended after it', () => {
+  const wrapped = `bash -c 'exec "/opt/homebrew/bin/node" "\${plugin_dir}dist/index.js"'`;
+  const result = withHudFlag(wrapped, '/home/me/.claude/cache-countdown-hud.sh');
+  assert.match(result, /index\.js" --extra-cmd "\/home\/me\/\.claude\/cache-countdown-hud\.sh"'$/);
+  assert.doesNotMatch(result, /'\s+--extra-cmd/, 'must not sit outside the quoted script');
+  // Single quotes cannot nest inside a single-quoted shell string.
+  assert.doesNotMatch(result, /--extra-cmd '/);
+});
+
+test('an unwrapped command just gets the flag appended', () => {
+  const result = withHudFlag('node /opt/hud/index.js', '/home/me/.claude/cache-countdown-hud.sh');
+  assert.equal(result, "node /opt/hud/index.js --extra-cmd '/home/me/.claude/cache-countdown-hud.sh'");
+});
+
+test('trailing whitespace after the closing quote is preserved', () => {
+  assert.match(withHudFlag("bash -c 'x' ", '/l.sh'), /--extra-cmd "\/l\.sh"' $/);
+});
 
 test('installing appends --extra-cmd and preserves the existing command verbatim', () => {
   const home = tmpHome();
