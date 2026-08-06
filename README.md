@@ -3,15 +3,29 @@
 A live countdown to Claude Code's **prompt-cache expiry**, surfaced in the iTerm2 tab and in the
 [`claude-hud`](https://github.com/jarrodwatts/claude-hud) statusline.
 
-When the prompt cache expires, the next request has to rewrite the whole cached prefix at
-cache-write prices instead of reading it at a ~10x discount. If you know the cache is about to
-go cold, you can fire off the next turn while it's still warm — or knowingly let it lapse.
-Right now Claude Code gives you no indication either way.
+When the prompt cache expires, the next request rewrites the whole cached prefix at cache-*write*
+price instead of reading it at a tenth of base input. On Opus 5 ($5/MTok input) that's:
+
+| | Price/MTok | vs. a warm read |
+|---|---|---|
+| Cache read | $0.50 | — |
+| Rewrite after a 5m-TTL lapse | $6.25 | **12.5×** |
+| Rewrite after a 1h-TTL lapse | $10.00 | **20×** |
+
+So the penalty for going cold is not the ~10x figure usually quoted — that's a warm read against
+*uncached* input. Measured against the read you would otherwise have got, a lapse costs 12.5× or
+20×. On a 50k-token prefix at the 1h tier, about **$0.48 each time**.
+
+Note which way that cuts: the 1-hour tier charges 2× to write instead of 1.25×, so it is the
+*more* expensive one to recover from. Long-lived caches are exactly where an indicator pays off.
+
+If you know the cache is about to go cold, you can fire off the next turn while it's still warm —
+or knowingly let it lapse. Right now Claude Code gives you no indication either way.
 
 macOS + iTerm2. Inspired by [KatsuJinCode/claude-cache-countdown](https://github.com/KatsuJinCode/claude-cache-countdown)
 (Windows Terminal), but with a different clock source and render path.
 
-> **Status: 0.2.0, in use.** 85 tests pass — unit, integration, a contract test against the real
+> **Status: 0.2.1, in use.** 87 tests pass — unit, integration, a contract test against the real
 > claude-hud binary, and an E2E suite driving real iTerm2. Confirmed working on iTerm2 3.6.10.
 
 ## What it looks like
