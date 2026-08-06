@@ -11,8 +11,8 @@ Right now Claude Code gives you no indication either way.
 macOS + iTerm2. Inspired by [KatsuJinCode/claude-cache-countdown](https://github.com/KatsuJinCode/claude-cache-countdown)
 (Windows Terminal), but with a different clock source and render path.
 
-> **Status: working, unreleased.** 72 tests pass — unit, integration, a contract test against the real
-> claude-hud binary, and an E2E suite driving real iTerm2. Tab colouring confirmed on iTerm2 3.6.10.
+> **Status: 0.2.0, in use.** 85 tests pass — unit, integration, a contract test against the real
+> claude-hud binary, and an E2E suite driving real iTerm2. Confirmed working on iTerm2 3.6.10.
 
 ## What it looks like
 
