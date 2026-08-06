@@ -4,8 +4,8 @@ import type { Config } from './types.js';
 
 export const DEFAULT_CONFIG: Config = {
   tickSeconds: 1,
-  agingSeconds: 120,
-  urgentSeconds: 45,
+  agingSeconds: 900,
+  urgentSeconds: 60,
   coldRetentionSeconds: 600,
   stuckHotSeconds: 90,
   idleExitSeconds: 60,
