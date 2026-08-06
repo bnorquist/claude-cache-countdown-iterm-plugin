@@ -1,0 +1,24 @@
+{
+  "name": "claude-cache-countdown-iterm",
+  "version": "0.1.0",
+  "description": "Live Claude Code prompt-cache expiry countdown in the iTerm2 tab and claude-hud statusline",
+  "type": "module",
+  "bin": {
+    "cache-countdown": "dist/src/cli.js"
+  },
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsc --watch",
+    "test": "npm run build && node --test dist/tests/*.test.js",
+    "e2e": "npm run build && ITERM_E2E=1 node --test dist/tests/e2e/*.test.js"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "license": "MIT",
+  "author": "Ben Norquist",
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.6.0"
+  }
+}

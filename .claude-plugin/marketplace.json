@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-marketplace-manifest.json",
+  "name": "claude-cache-countdown-iterm",
+  "owner": {
+    "name": "Ben Norquist",
+    "url": "https://github.com/bnorquist"
+  },
+  "description": "Prompt-cache expiry countdown for Claude Code, surfaced in the iTerm2 tab colour and the claude-hud statusline.",
+  "plugins": [
+    {
+      "name": "claude-cache-countdown-iterm",
+      "source": "./",
+      "description": "Colours the iTerm2 tab by how much prompt-cache lifetime is left, and shows the expiry time in the claude-hud statusline. macOS + iTerm2.",
+      "version": "0.1.0",
+      "license": "MIT",
+      "keywords": ["iterm2", "statusline", "prompt-caching", "cost", "hooks"]
+    }
+  ]
+}

@@ -1,0 +1,171 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { evaluate } from '../src/clock.js';
+import { DEFAULT_CONFIG } from '../src/config.js';
+import { parseHexColor, tabColorResetSeq, tabColorSeq } from '../src/render/iterm.js';
+import { hudLabel, hudPayload, MAX_LABEL } from '../src/render/hud.js';
+import { Painter, tabKey } from '../src/render/painter.js';
+import { MemorySink } from '../src/render/sink.js';
+import type { Reading } from '../src/types.js';
+import { claudeHudSanitize, sessionState } from './helpers.js';
+
+const cfg = DEFAULT_CONFIG;
+
+// --- escape sequences -------------------------------------------------------
+
+test('tab colour sequences are exact', () => {
+  // Snapshotted as escaped literals so a stray control character shows up as a text diff
+  // rather than as mysterious terminal behaviour.
+  assert.equal(
+    JSON.stringify(tabColorSeq({ r: 63, g: 163, b: 77 })),
+    JSON.stringify(
+      '\x1b]6;1;bg;red;brightness;63\x07' +
+        '\x1b]6;1;bg;green;brightness;163\x07' +
+        '\x1b]6;1;bg;blue;brightness;77\x07',
+    ),
+  );
+  assert.equal(JSON.stringify(tabColorResetSeq()), JSON.stringify('\x1b]6;1;bg;*;default\x07'));
+});
+
+test('channel values are clamped into 0..255', () => {
+  const seq = tabColorSeq({ r: -20, g: 999, b: 12.6 });
+  assert.match(seq, /red;brightness;0\x07/);
+  assert.match(seq, /green;brightness;255\x07/);
+  assert.match(seq, /blue;brightness;13\x07/);
+});
+
+test('parseHexColor accepts both #rrggbb and rrggbb, rejects junk', () => {
+  assert.deepEqual(parseHexColor('#3FA34D'), { r: 63, g: 163, b: 77 });
+  assert.deepEqual(parseHexColor('3fa34d'), { r: 63, g: 163, b: 77 });
+  assert.equal(parseHexColor('#fff'), null);
+  assert.equal(parseHexColor('red'), null);
+});
+
+// --- HUD label --------------------------------------------------------------
+
+function reading(over: Partial<Reading> = {}): Reading {
+  return {
+    state: 'WARM',
+    secondsLeft: 222,
+    expiresAt: new Date(2026, 7, 6, 11, 7, 42).getTime(),
+    ttlSeconds: 3600,
+    ttlConfirmed: true,
+    unpaint: false,
+    ...over,
+  };
+}
+
+test('the label shows an absolute expiry, never a countdown', () => {
+  const label = hudLabel(reading()) as string;
+  assert.equal(label, '🟢 cache → 11:07:42 (1h)');
+  // A relative duration here would freeze and become a lie while the session is idle.
+  assert.doesNotMatch(label, /3:42|left|remaining/);
+});
+
+test('label per state', () => {
+  assert.equal(hudLabel(reading({ state: 'HOT' })), '🔥 hot');
+  assert.equal(hudLabel(reading({ state: 'COLD' })), '❄️ cold');
+  assert.match(hudLabel(reading({ state: 'AGING' })) as string, /^🟡/);
+  assert.match(hudLabel(reading({ state: 'URGENT' })) as string, /^🔴/);
+  assert.equal(hudLabel(reading({ state: 'UNKNOWN' })), null, 'render no segment at all');
+});
+
+test('an assumed TTL is marked with a trailing question mark', () => {
+  assert.match(hudLabel(reading({ ttlSeconds: 300, ttlConfirmed: false })) as string, /\(5m\?\)$/);
+  assert.match(hudLabel(reading({ ttlSeconds: 300, ttlConfirmed: true })) as string, /\(5m\)$/);
+  assert.match(hudLabel(reading({ ttlSeconds: null, ttlConfirmed: false })) as string, /\(\?\?\)$/);
+});
+
+test('every label fits claude-hud limits and survives its sanitizer unchanged', () => {
+  const states: Array<Reading['state']> = ['HOT', 'WARM', 'AGING', 'URGENT', 'COLD'];
+  for (const state of states) {
+    const label = hudLabel(reading({ state })) as string;
+    assert.ok(label.length <= MAX_LABEL, `${state} label too long: ${label.length}`);
+    assert.doesNotMatch(label, /\x1b/, `${state} label contains an escape`);
+    // claude-hud strips ANSI/OSC from --extra-cmd output; if a future change adds colour
+    // here it would be silently removed, so pin the round-trip.
+    assert.equal(claudeHudSanitize(label), label, `${state} label is altered by sanitize()`);
+  }
+});
+
+test('hudPayload is the JSON claude-hud expects', () => {
+  const payload = hudPayload(reading()) as string;
+  assert.deepEqual(JSON.parse(payload), { label: '🟢 cache → 11:07:42 (1h)' });
+  assert.equal(hudPayload(reading({ state: 'UNKNOWN' })), null);
+});
+
+// --- painter ----------------------------------------------------------------
+
+const T0 = Date.parse('2026-08-06T18:00:00.000Z');
+
+function target(over = {}, now = T0 + 10_000) {
+  const state = sessionState({
+    lastRequestAt: new Date(T0).toISOString(),
+    ttlSeconds: 300,
+    ttlConfirmed: true,
+    ...over,
+  });
+  return { state, reading: evaluate(state, cfg, now) };
+}
+
+test('unchanged state writes nothing on the second tick', () => {
+  const sink = new MemorySink();
+  const painter = new Painter(sink, cfg);
+  const t = target();
+  assert.equal(painter.paint([t]), 1, 'first tick paints');
+  assert.equal(painter.paint([t]), 0, 'second tick is silent');
+  assert.equal(painter.paint([t]), 0);
+  // Without this, six live sessions would mean six tty writes every second, forever.
+  assert.equal(sink.writes.length, 1);
+});
+
+test('a state change repaints', () => {
+  const sink = new MemorySink();
+  const painter = new Painter(sink, cfg);
+  painter.paint([target({}, T0 + 10_000)]); // WARM
+  const urgent = target({}, T0 + 290_000); // URGENT
+  assert.equal(painter.paint([urgent]), 1);
+  assert.match(sink.dataFor('/dev/ttys999'), /brightness;196/); // #C4463C red channel
+});
+
+test('splits in one tab collapse to a single key, and the most urgent one wins', () => {
+  assert.equal(tabKey(sessionState({ itermSessionId: 'w1t2p0:AAA' })), 'w1t2');
+  assert.equal(tabKey(sessionState({ itermSessionId: 'w1t2p3:BBB' })), 'w1t2');
+
+  const sink = new MemorySink();
+  const painter = new Painter(sink, cfg);
+  const warm = target({ sessionId: 'a', itermSessionId: 'w1t2p0:AAA', tty: '/dev/ttys100' }, T0 + 1000);
+  const urgent = target({ sessionId: 'b', itermSessionId: 'w1t2p1:BBB', tty: '/dev/ttys101' }, T0 + 290_000);
+  assert.equal(painter.paint([warm, urgent]), 1, 'one tab, one write');
+  assert.equal(sink.writes[0]?.tty, '/dev/ttys101', 'the urgent session owns the tab colour');
+});
+
+test('sessions without a tty are skipped rather than guessed at', () => {
+  const sink = new MemorySink();
+  const painter = new Painter(sink, cfg);
+  assert.equal(painter.paint([target({ tty: null })]), 0);
+  assert.equal(sink.writes.length, 0);
+});
+
+test('UNKNOWN and long-cold sessions emit a reset, not a colour', () => {
+  const sink = new MemorySink();
+  const painter = new Painter(sink, cfg);
+  painter.paint([target({ lastRequestAt: null, ttlSeconds: null })]);
+  assert.equal(sink.dataFor('/dev/ttys999'), tabColorResetSeq());
+});
+
+test('renderTabColor false disables painting entirely', () => {
+  const sink = new MemorySink();
+  const painter = new Painter(sink, { ...cfg, renderTabColor: false });
+  assert.equal(painter.paint([target()]), 0);
+});
+
+test('clear resets the tab and forgets it, so the next paint writes again', () => {
+  const sink = new MemorySink();
+  const painter = new Painter(sink, cfg);
+  const t = target();
+  painter.paint([t]);
+  painter.clear(t.state);
+  assert.equal(sink.writes.at(-1)?.data, tabColorResetSeq());
+  assert.equal(painter.paint([t]), 1);
+});
