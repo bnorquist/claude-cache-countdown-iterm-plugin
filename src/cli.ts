@@ -9,6 +9,7 @@ import {
   uninstallHooks,
   uninstallStatusline,
   writeDefaultConfig,
+  writeHudLauncher,
 } from './install.js';
 import { hudPayload } from './render/hud.js';
 import { listStates, readState } from './state.js';
@@ -119,8 +120,8 @@ async function main(): Promise<void> {
       // is for running from a plain checkout, without the plugin system.
       const withHooks = rest.includes('--with-hooks');
       const steps = withHooks
-        ? [writeDefaultConfig(), installHooks(), installStatusline()]
-        : [writeDefaultConfig(), installStatusline()];
+        ? [writeDefaultConfig(), installHooks(), writeHudLauncher(), installStatusline()]
+        : [writeDefaultConfig(), writeHudLauncher(), installStatusline()];
       for (const result of steps) {
         process.stdout.write(`${result.changed ? '✓' : '·'} ${result.message}\n`);
       }

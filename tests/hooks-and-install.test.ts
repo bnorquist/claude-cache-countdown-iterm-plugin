@@ -1,12 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { acquireLock, releaseLock } from '../src/daemon.js';
 import { parseHookInput, ttyFromAncestors } from '../src/hooks.js';
 import {
-  hudCommand,
+  hudLauncherScript,
+  writeHudLauncher,
   installHooks,
   installStatusline,
   uninstallHooks,
@@ -257,51 +258,68 @@ test('default config is written once and never overwritten', () => {
   assert.equal(readFileSync(path, 'utf8'), '{"tickSeconds": 5}', 'user edits survive');
 });
 
-// --- statusline command resolution -----------------------------------------
+// --- statusline launcher ----------------------------------------------------
 
-test('a plain checkout gets a direct absolute path', () => {
-  const cmd = hudCommand('/Users/me/code/thing/dist/src/cli.js', '/opt/node');
-  assert.equal(cmd, '/opt/node /Users/me/code/thing/dist/src/cli.js hud');
+test('a plain checkout bakes in the absolute CLI path', () => {
+  const script = hudLauncherScript('/Users/me/code/thing/dist/src/cli.js');
+  assert.match(script, /^CLI="\/Users\/me\/code\/thing\/dist\/src\/cli\.js"$/m);
+  assert.doesNotMatch(script, /ls -d/, 'no version globbing needed for a checkout');
 });
 
 /**
- * The plugin route puts the CLI under a versioned directory, so a hardcoded path breaks on
- * the next plugin update. The generated command must resolve the version at render time.
+ * The plugin route puts the CLI under a versioned directory, so a baked-in path breaks on
+ * the next plugin update. The launcher must resolve the version when it runs.
  */
-test('a plugin install resolves its version at runtime, not install time', () => {
-  const cli =
-    '/Users/me/.claude/plugins/cache/ccci/claude-cache-countdown-iterm/0.1.0/dist/src/cli.js';
-  const cmd = hudCommand(cli, '/opt/node');
-  assert.doesNotMatch(cmd, /0\.1\.0/, 'must not pin the installed version');
-  assert.match(cmd, /plugins\/cache\/ccci\/claude-cache-countdown-iterm\/\*\/dist\/src\/cli\.js/);
-  assert.match(cmd, /sort -t\. -k1,1n/, 'numeric version sort, not the non-portable sort -V');
-  assert.match(cmd, /exec \/opt\/node/);
+test('a plugin install resolves its version at run time, not install time', () => {
+  const script = hudLauncherScript(
+    '/Users/me/.claude/plugins/cache/ccci/claude-cache-countdown-iterm/0.1.0/dist/src/cli.js',
+  );
+  assert.doesNotMatch(script, /0\.1\.0/, 'must not pin the installed version');
+  assert.match(script, /plugins\/cache\/ccci\/claude-cache-countdown-iterm\/\*\/dist\/src\/cli\.js/);
+  assert.match(script, /sort -t\. -k1,1n/, 'numeric version sort, not the non-portable sort -V');
 });
 
 test('a doubled slash in the plugin path does not silently pin the version', () => {
   // Found against a real install: the path was assembled from a root with a trailing
   // slash, producing …/0.1.0//dist/src/cli.js, which the OS accepts but the matcher missed.
-  const cmd = hudCommand(
-    '/Users/me/.claude/plugins/cache/mkt/ccci/0.1.0//dist/src/cli.js',
-    '/opt/node',
-  );
-  assert.match(cmd, /^sh -c/, 'must still take the version-resolving path');
-  assert.doesNotMatch(cmd, /0\.1\.0/);
+  const script = hudLauncherScript('/Users/me/.claude/plugins/cache/mkt/ccci/0.1.0//dist/src/cli.js');
+  assert.match(script, /ls -d/, 'must still take the version-resolving path');
+  assert.doesNotMatch(script, /0\.1\.0/);
 });
 
-test('the generated plugin command actually resolves the newest version in a real tree', () => {
+test('the launcher never pins a node version', () => {
+  // process.execPath resolves through Homebrew's Cellar (…/Cellar/node/26.0.0/bin/node),
+  // so embedding it would break on every node upgrade.
+  const script = hudLauncherScript('/tmp/x/dist/src/cli.js');
+  assert.doesNotMatch(script, /Cellar/);
+  assert.match(script, /\/opt\/homebrew\/bin\/node/, 'prefers the stable symlink');
+});
+
+test('the generated launcher runs, and picks the newest version in a real tree', () => {
   const home = tmpHome();
   const base = join(home, 'plugins', 'cache', 'mkt', 'ccci');
   for (const version of ['0.1.0', '0.2.0', '0.10.0']) {
     mkdirSync(join(base, version, 'dist', 'src'), { recursive: true });
+    // Stand-in for the CLI: prints its own version instead of a HUD label.
     writeFileSync(join(base, version, 'dist', 'src', 'cli.js'), `console.log('${version}')`);
   }
-  const cmd = hudCommand(join(base, '0.1.0', 'dist', 'src', 'cli.js'), process.execPath);
-  const out = execFileSync('sh', ['-c', cmd.replace(/^sh -c '/, '').replace(/'$/, '')], {
-    encoding: 'utf8',
+  const launcher = join(home, 'cache-countdown-hud.sh');
+  writeFileSync(launcher, hudLauncherScript(join(base, '0.1.0', 'dist', 'src', 'cli.js')), {
+    mode: 0o755,
   });
+
+  const out = spawnSync(launcher, [], { encoding: 'utf8', env: { PATH: process.env.PATH ?? '' } });
+  assert.equal(out.status, 0, out.stderr);
   // 0.10.0 > 0.2.0 numerically; a lexical sort would wrongly pick 0.2.0.
-  assert.match(out.trim(), /^0\.10\.0$/, `resolved the wrong version: ${out}`);
+  assert.equal(out.stdout.trim(), '0.10.0', `resolved the wrong version: ${out.stdout}`);
+});
+
+test('writing the launcher is idempotent and leaves it executable', () => {
+  const home = tmpHome();
+  const path = join(home, 'cache-countdown-hud.sh');
+  assert.equal(writeHudLauncher(path).changed, true);
+  assert.equal(statSync(path).mode & 0o111, 0o111, 'must be executable');
+  assert.equal(writeHudLauncher(path).changed, false, 'unchanged content is not rewritten');
 });
 
 // --- plugin hook wrapper ----------------------------------------------------

@@ -3,7 +3,7 @@ import { evaluate } from './clock.js';
 import { loadConfig } from './config.js';
 import { daemonStatus, runDaemon } from './daemon.js';
 import { runHook, ttyFromAncestors } from './hooks.js';
-import { installHooks, installStatusline, uninstallHooks, uninstallStatusline, writeDefaultConfig, } from './install.js';
+import { installHooks, installStatusline, uninstallHooks, uninstallStatusline, writeDefaultConfig, writeHudLauncher, } from './install.js';
 import { hudPayload } from './render/hud.js';
 import { listStates, readState } from './state.js';
 const USAGE = `cache-countdown <command>
@@ -96,8 +96,8 @@ async function main() {
             // is for running from a plain checkout, without the plugin system.
             const withHooks = rest.includes('--with-hooks');
             const steps = withHooks
-                ? [writeDefaultConfig(), installHooks(), installStatusline()]
-                : [writeDefaultConfig(), installStatusline()];
+                ? [writeDefaultConfig(), installHooks(), writeHudLauncher(), installStatusline()]
+                : [writeDefaultConfig(), writeHudLauncher(), installStatusline()];
             for (const result of steps) {
                 process.stdout.write(`${result.changed ? '✓' : '·'} ${result.message}\n`);
             }
