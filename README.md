@@ -3,9 +3,6 @@
 A live countdown to Claude Code's **prompt-cache expiry**, surfaced in the iTerm2 tab and in the
 [`claude-hud`](https://github.com/jarrodwatts/claude-hud) statusline.
 
-> **Status: 0.2.2, in use.** 87 tests pass — unit, integration, a contract test against the real
-> claude-hud binary, and an E2E suite driving real iTerm2. Confirmed working on iTerm2 3.6.10.
-
 ## Why use it?
 
 Opus 5 ($5/MTok input), standard 1h TTL:
