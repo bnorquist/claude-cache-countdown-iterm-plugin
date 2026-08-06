@@ -8,25 +8,30 @@ const cfg = DEFAULT_CONFIG;
 const T0 = Date.parse('2026-08-06T18:00:00.000Z');
 const iso = (ms: number) => new Date(ms).toISOString();
 
-/** now = T0 + offsetSeconds into a 300s window that opened at T0. */
-function at(offsetSeconds: number, over = {}) {
+/** now = T0 + offsetSeconds into a `ttl`-second window that opened at T0. */
+function at(offsetSeconds: number, over = {}, ttl = 300) {
   const state = sessionState({
     lastRequestAt: iso(T0),
-    ttlSeconds: 300,
+    ttlSeconds: ttl,
     ttlConfirmed: true,
     ...over,
   });
   return evaluate(state, cfg, T0 + offsetSeconds * 1000);
 }
 
+/** Boundaries are read from config, never hardcoded — thresholds are tunable. */
+const TTL = 3600;
+const withSecondsLeft = (secondsLeft: number) => at(TTL - secondsLeft, {}, TTL);
+
 test('thresholds are absolute, and exact at each boundary', () => {
-  // WARM above agingSeconds (120), AGING in 45..120, URGENT at or below 45.
-  assert.equal(at(300 - 121).state, 'WARM', '121s left');
-  assert.equal(at(300 - 120).state, 'AGING', '120s left is already AGING');
-  assert.equal(at(300 - 119).state, 'AGING');
-  assert.equal(at(300 - 46).state, 'AGING', '46s left');
-  assert.equal(at(300 - 45).state, 'URGENT', '45s left is already URGENT');
-  assert.equal(at(300 - 1).state, 'URGENT');
+  const { agingSeconds: aging, urgentSeconds: urgent } = cfg;
+
+  assert.equal(withSecondsLeft(aging + 1).state, 'WARM', `${aging + 1}s left`);
+  assert.equal(withSecondsLeft(aging).state, 'AGING', `${aging}s left is already AGING`);
+  assert.equal(withSecondsLeft(aging - 1).state, 'AGING');
+  assert.equal(withSecondsLeft(urgent + 1).state, 'AGING', `${urgent + 1}s left`);
+  assert.equal(withSecondsLeft(urgent).state, 'URGENT', `${urgent}s left is already URGENT`);
+  assert.equal(withSecondsLeft(1).state, 'URGENT');
 });
 
 test('expiry is COLD, and stays painted until the retention window elapses', () => {
@@ -70,9 +75,10 @@ test('a missed Stop hook does not leave a session HOT forever', () => {
     cfg,
     T0 + (cfg.stuckHotSeconds + 1) * 1000,
   );
+  // The point is that the countdown resumed, not which band 209s happens to fall in
+  // under the current thresholds.
   assert.notEqual(stuck.state, 'HOT');
-  assert.equal(stuck.state, 'WARM', '209s left of a 300s window');
-  assert.equal(stuck.secondsLeft, 209);
+  assert.equal(stuck.secondsLeft, 209, '300s window, stuck detected at 91s');
 });
 
 test('no observed request means UNKNOWN and nothing painted', () => {

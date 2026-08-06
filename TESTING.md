@@ -1,7 +1,7 @@
 # Testing
 
 ```bash
-npm test        # L1 + L2 + claude-hud contract + hook wrapper: 85 tests, no GUI, no tokens
+npm test        # L1 + L2 + claude-hud contract + hook wrapper: 87 tests, no GUI, no tokens
 npm run e2e     # L3: real iTerm2 — macOS + GUI only, opens and closes its own windows
 ```
 
@@ -18,6 +18,12 @@ npm run e2e     # L3: real iTerm2 — macOS + GUI only, opens and closes its own
 
 Time is injected everywhere, so a 1h TTL is tested in milliseconds. No test sleeps waiting for a
 cache to expire; `lastRequestAt` is data, so the tests time-travel by writing it.
+
+## Thresholds are read from config, never hardcoded
+
+`agingSeconds` / `urgentSeconds` are tunable, and threshold tests that hardcoded the shipped
+defaults broke the moment those defaults changed. Boundary tests now derive their offsets from
+`DEFAULT_CONFIG`, so retuning the thresholds cannot silently invalidate them.
 
 ## Two properties worth knowing about
 

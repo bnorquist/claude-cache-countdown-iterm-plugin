@@ -1,6 +1,6 @@
 {
   "name": "claude-cache-countdown-iterm",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Live Claude Code prompt-cache expiry countdown in the iTerm2 tab and claude-hud statusline",
   "type": "module",
   "bin": {

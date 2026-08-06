@@ -68,14 +68,14 @@ export class Engine {
             }
             return state;
         }
-        const ttl = ttlFromUsage(newest.message?.usage);
+        const { ttlSeconds: ttl, confirmed } = ttlFromUsage(newest.message?.usage);
         const patch = {
             lastRequestAt: newest.timestamp,
             lastGrowthAt: new Date(now).toISOString(),
         };
         if (ttl !== null) {
             patch.ttlSeconds = ttl;
-            patch.ttlConfirmed = true;
+            patch.ttlConfirmed = confirmed;
         }
         else if (state.ttlSeconds === null) {
             // Never seen a cache write for this session: assume the short tier and say so.

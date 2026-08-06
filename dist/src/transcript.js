@@ -97,17 +97,29 @@ export function newestQualifying(records) {
 /**
  * Read the TTL tier straight from the request that wrote the cache.
  *
- * Returns null when the request only *read* the cache (both counters zero) — the caller
- * carries forward the session's previous TTL rather than guessing a new one.
+ * The tier is a per-request policy — measured across 11,530 assistant records in 88 local
+ * transcripts, exactly one counter is ever nonzero (all 1h here; 5m appears under usage
+ * overage). 12 of those records had neither counter set: pure cache reads, which return
+ * null so the caller carries the session's previous tier forward.
+ *
+ * Mixed is nonetheless representable — a request may carry up to 4 cache breakpoints, and
+ * nothing forbids different TTLs among them. It was never observed, so handling it costs
+ * nothing; we take the **shortest** tier (the earliest thing to lapse) and mark the reading
+ * unconfirmed. No single deadline is truthful when a prefix expires in pieces: the shortest
+ * warns early rather than late, and the flag admits the imprecision.
  */
 export function ttlFromUsage(usage) {
     const c = usage?.cache_creation;
     if (!c)
-        return null;
-    if ((c.ephemeral_1h_input_tokens ?? 0) > 0)
-        return TTL_1H;
-    if ((c.ephemeral_5m_input_tokens ?? 0) > 0)
-        return TTL_5M;
-    return null;
+        return { ttlSeconds: null, confirmed: false };
+    const has1h = (c.ephemeral_1h_input_tokens ?? 0) > 0;
+    const has5m = (c.ephemeral_5m_input_tokens ?? 0) > 0;
+    if (has1h && has5m)
+        return { ttlSeconds: TTL_5M, confirmed: false };
+    if (has1h)
+        return { ttlSeconds: TTL_1H, confirmed: true };
+    if (has5m)
+        return { ttlSeconds: TTL_5M, confirmed: true };
+    return { ttlSeconds: null, confirmed: false };
 }
 //# sourceMappingURL=transcript.js.map

@@ -23,12 +23,12 @@ async function load(name: string, contents: string) {
 
 test('reads the 1h TTL tier from cache_creation', async () => {
   const { newest } = await load('1h.jsonl', assistantRecord({ timestamp: '2026-08-06T18:02:39.269Z', ttl: '1h' }));
-  assert.equal(ttlFromUsage(newest?.message?.usage), TTL_1H);
+  assert.deepEqual(ttlFromUsage(newest?.message?.usage), { ttlSeconds: TTL_1H, confirmed: true });
 });
 
 test('reads the 5m TTL tier from cache_creation', async () => {
   const { newest } = await load('5m.jsonl', assistantRecord({ timestamp: '2026-08-06T18:02:39.269Z', ttl: '5m' }));
-  assert.equal(ttlFromUsage(newest?.message?.usage), TTL_5M);
+  assert.deepEqual(ttlFromUsage(newest?.message?.usage), { ttlSeconds: TTL_5M, confirmed: true });
 });
 
 test('a cache-read-only request reports no TTL, so the caller carries the old one forward', async () => {
@@ -36,7 +36,29 @@ test('a cache-read-only request reports no TTL, so the caller carries the old on
     'read-only.jsonl',
     assistantRecord({ timestamp: '2026-08-06T18:02:39.269Z', ttl: 'read-only' }),
   );
-  assert.equal(ttlFromUsage(newest?.message?.usage), null);
+  assert.deepEqual(ttlFromUsage(newest?.message?.usage), { ttlSeconds: null, confirmed: false });
+});
+
+/**
+ * A request may carry up to 4 cache breakpoints, so mixed TTLs are representable even though
+ * they were never observed (0 of 11,530 local records). Take the shortest tier — the earliest
+ * thing to lapse — and mark it unconfirmed, because no single deadline is true when the prefix
+ * expires in pieces. Warning early beats warning late.
+ */
+test('mixed TTL tiers take the shortest and report as unconfirmed', () => {
+  const usage = {
+    cache_read_input_tokens: 1000,
+    cache_creation: { ephemeral_1h_input_tokens: 4000, ephemeral_5m_input_tokens: 500 },
+  };
+  assert.deepEqual(ttlFromUsage(usage), { ttlSeconds: TTL_5M, confirmed: false });
+});
+
+test('absent cache_creation is unconfirmed rather than a guessed tier', () => {
+  assert.deepEqual(ttlFromUsage({ cache_read_input_tokens: 10 }), {
+    ttlSeconds: null,
+    confirmed: false,
+  });
+  assert.deepEqual(ttlFromUsage(undefined), { ttlSeconds: null, confirmed: false });
 });
 
 test('a record with no usage does not qualify at all', async () => {
@@ -60,16 +82,21 @@ test('a newer sidechain record is ignored in favour of the older main-chain reco
   );
   assert.equal(newest?.uuid, 'main');
   assert.equal(newest?.timestamp, '2026-08-06T18:00:00.000Z');
-  assert.equal(ttlFromUsage(newest?.message?.usage), TTL_1H, 'must not adopt the subagent TTL');
+  assert.equal(
+    ttlFromUsage(newest?.message?.usage).ttlSeconds,
+    TTL_1H,
+    'must not adopt the subagent TTL',
+  );
 });
 
+// Not hypothetical: a session drops from 1h to 5m on entering usage overage.
 test('follows a mid-session TTL switch from 5m to 1h', async () => {
   const { newest } = await load(
     'switch.jsonl',
     assistantRecord({ timestamp: '2026-08-06T18:00:00.000Z', ttl: '5m' }) +
       assistantRecord({ timestamp: '2026-08-06T18:01:00.000Z', ttl: '1h' }),
   );
-  assert.equal(ttlFromUsage(newest?.message?.usage), TTL_1H);
+  assert.deepEqual(ttlFromUsage(newest?.message?.usage), { ttlSeconds: TTL_1H, confirmed: true });
 });
 
 test('a truncated final line is buffered, not parsed, and completes on the next read', async () => {

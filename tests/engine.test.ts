@@ -98,14 +98,18 @@ test('an idle tick writes zero bytes to the tty', async () => {
 
 test('crossing a threshold repaints exactly once', async () => {
   const id = 'sess-f';
-  freshSession(id, assistantRecord({ timestamp: new Date(T0).toISOString(), ttl: '5m' }));
+  freshSession(id, assistantRecord({ timestamp: new Date(T0).toISOString(), ttl: '1h' }));
   const sink = new MemorySink();
   const engine = new Engine(cfg, sink);
 
-  await engine.tick(T0 + 100_000); // WARM (200s left)
-  await engine.tick(T0 + 181_000); // AGING (119s left)
-  await engine.tick(T0 + 182_000); // still AGING
-  await engine.tick(T0 + 256_000); // URGENT (44s left)
+  // Offsets derived from config so tuning thresholds can't silently break this.
+  const TTL = 3600;
+  const atSecondsLeft = (secondsLeft: number) => T0 + (TTL - secondsLeft) * 1000;
+
+  await engine.tick(atSecondsLeft(cfg.agingSeconds + 60)); // WARM
+  await engine.tick(atSecondsLeft(cfg.agingSeconds - 1)); // AGING
+  await engine.tick(atSecondsLeft(cfg.agingSeconds - 2)); // still AGING — no write
+  await engine.tick(atSecondsLeft(cfg.urgentSeconds - 1)); // URGENT
   assert.equal(sink.writes.length, 3, 'WARM, AGING, URGENT — one write each');
 });
 

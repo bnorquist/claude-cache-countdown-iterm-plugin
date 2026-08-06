@@ -100,7 +100,7 @@ export class Engine {
       return state;
     }
 
-    const ttl = ttlFromUsage(newest.message?.usage);
+    const { ttlSeconds: ttl, confirmed } = ttlFromUsage(newest.message?.usage);
     const patch: Partial<SessionState> = {
       lastRequestAt: newest.timestamp as string,
       lastGrowthAt: new Date(now).toISOString(),
@@ -108,7 +108,7 @@ export class Engine {
 
     if (ttl !== null) {
       patch.ttlSeconds = ttl;
-      patch.ttlConfirmed = true;
+      patch.ttlConfirmed = confirmed;
     } else if (state.ttlSeconds === null) {
       // Never seen a cache write for this session: assume the short tier and say so.
       patch.ttlSeconds = TTL_ASSUMED;
