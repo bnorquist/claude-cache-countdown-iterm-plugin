@@ -19,6 +19,10 @@ export function cliPath(): string {
  * From a plain checkout there is no version directory, so use the absolute path directly.
  */
 export function hudCommand(cli: string = cliPath(), node: string = process.execPath): string {
+  // Collapse duplicate slashes first: a path assembled from a root with a trailing slash
+  // (…/0.1.0//dist/src/cli.js) is still valid to the OS but silently defeats the match,
+  // which would pin the version without any visible error.
+  cli = cli.replace(/\/{2,}/g, '/');
   const plugin = /^(.*\/plugins\/cache\/[^/]+\/[^/]+)\/[^/]+\/(dist\/src\/cli\.js)$/.exec(cli);
   if (!plugin) return `${node} ${cli} hud`;
   const [, root, tail] = plugin;

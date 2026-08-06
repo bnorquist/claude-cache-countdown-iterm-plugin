@@ -278,6 +278,17 @@ test('a plugin install resolves its version at runtime, not install time', () =>
   assert.match(cmd, /exec \/opt\/node/);
 });
 
+test('a doubled slash in the plugin path does not silently pin the version', () => {
+  // Found against a real install: the path was assembled from a root with a trailing
+  // slash, producing …/0.1.0//dist/src/cli.js, which the OS accepts but the matcher missed.
+  const cmd = hudCommand(
+    '/Users/me/.claude/plugins/cache/mkt/ccci/0.1.0//dist/src/cli.js',
+    '/opt/node',
+  );
+  assert.match(cmd, /^sh -c/, 'must still take the version-resolving path');
+  assert.doesNotMatch(cmd, /0\.1\.0/);
+});
+
 test('the generated plugin command actually resolves the newest version in a real tree', () => {
   const home = tmpHome();
   const base = join(home, 'plugins', 'cache', 'mkt', 'ccci');
