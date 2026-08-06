@@ -96,7 +96,6 @@ test('every state survives the round trip through claude-hud', { skip }, () => {
   for (const [name, secondsAgo, over] of cases) {
     const { home, expected } = seed(secondsAgo, over);
     const out = stripAnsi(renderHud(home));
-    // Emoji (including ❄️ with its variation selector) must survive claude-hud's sanitizer.
     assert.ok(out.includes(expected), `${name}: expected ${JSON.stringify(expected)} in:\n${out}`);
   }
 });
@@ -108,9 +107,7 @@ test('a session with no observed request renders no segment at all', { skip }, (
   // Deliberately narrow: claude-hud prints the project name, and this repo's directory is
   // "claude-cache-countdown-iterm-plugin" — matching bare /cache/ tests the folder name.
   assert.doesNotMatch(out, /cache →/, 'UNKNOWN must add nothing rather than an empty segment');
-  for (const emoji of ['🟢', '🟡', '🔴', '🔥', '❄️']) {
-    assert.doesNotMatch(out, new RegExp(emoji), `UNKNOWN leaked a ${emoji} marker`);
-  }
+  assert.doesNotMatch(out, /cache hot|cache cold/, 'UNKNOWN leaked a state label');
 });
 
 test('an unrelated pane gets no segment, so sessions never cross-talk', { skip }, () => {

@@ -57,17 +57,37 @@ function reading(over: Partial<Reading> = {}): Reading {
 
 test('the label shows an absolute expiry, never a countdown', () => {
   const label = hudLabel(reading()) as string;
-  assert.equal(label, '🟢 cache → 11:07:42 (1h)');
+  assert.equal(label, 'cache → 11:07:42 (1h)');
   // A relative duration here would freeze and become a lie while the session is idle.
   assert.doesNotMatch(label, /3:42|left|remaining/);
 });
 
 test('label per state', () => {
-  assert.equal(hudLabel(reading({ state: 'HOT' })), '🔥 hot');
-  assert.equal(hudLabel(reading({ state: 'COLD' })), '❄️ cold');
-  assert.match(hudLabel(reading({ state: 'AGING' })) as string, /^🟡/);
-  assert.match(hudLabel(reading({ state: 'URGENT' })) as string, /^🔴/);
+  assert.equal(hudLabel(reading({ state: 'HOT' })), 'cache hot');
+  assert.equal(hudLabel(reading({ state: 'COLD' })), 'cache cold');
   assert.equal(hudLabel(reading({ state: 'UNKNOWN' })), null, 'render no segment at all');
+});
+
+/**
+ * The line does not repaint while idle (measured: zero invocations across 2 minutes), so any
+ * marker implying live urgency would assert something false. The three draining states must
+ * therefore be indistinguishable here; the tab colour is what carries urgency.
+ */
+test('warm, aging and urgent are indistinguishable, and carry no state marker', () => {
+  const labels = (['WARM', 'AGING', 'URGENT'] as const).map((state) =>
+    hudLabel(reading({ state })),
+  );
+  assert.equal(new Set(labels).size, 1, 'all three must render identically');
+  assert.equal(labels[0], 'cache → 11:07:42 (1h)');
+});
+
+test('no emoji anywhere in any label', () => {
+  const states: Array<Reading['state']> = ['HOT', 'WARM', 'AGING', 'URGENT', 'COLD'];
+  for (const state of states) {
+    const label = hudLabel(reading({ state })) as string;
+    // Emoji and variation selectors: stale decoration is worse than none on a frozen line.
+    assert.doesNotMatch(label, /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/u, `${state}: ${label}`);
+  }
 });
 
 test('an assumed TTL is marked with a trailing question mark', () => {
@@ -90,7 +110,7 @@ test('every label fits claude-hud limits and survives its sanitizer unchanged', 
 
 test('hudPayload is the JSON claude-hud expects', () => {
   const payload = hudPayload(reading()) as string;
-  assert.deepEqual(JSON.parse(payload), { label: '🟢 cache → 11:07:42 (1h)' });
+  assert.deepEqual(JSON.parse(payload), { label: 'cache → 11:07:42 (1h)' });
   assert.equal(hudPayload(reading({ state: 'UNKNOWN' })), null);
 });
 

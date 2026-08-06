@@ -15,10 +15,14 @@ function ttlFlavor(reading: Reading): string {
 /**
  * The statusline label.
  *
- * Shows an **absolute** expiry time, never a countdown. claude-hud only repaints while
- * Claude Code is active, so sitting idle at the prompt — exactly when the cache is
- * draining — the line freezes. A frozen "3:42 left" is a lie within seconds; a frozen
- * "→ 11:07:42" stays true indefinitely.
+ * Shows an **absolute** expiry time, never a countdown, and carries no state emoji.
+ *
+ * Measured on claude-hud 0.1.0: it repaints only while Claude Code is active — 4
+ * invocations in a 26-second burst of activity, then zero across the next 2 minutes of
+ * idle. So everything on this line is frozen between turns, precisely when the cache is
+ * draining. Anything that implies liveness is therefore a lie: "3:42 left" is wrong within
+ * seconds, and a 🔴 asserts urgency that may have passed or not yet arrived. An absolute
+ * expiry time is the one thing that stays true however stale the render is.
  *
  * Contains no ANSI or OSC: claude-hud strips escapes from this output.
  *
@@ -34,19 +38,19 @@ export function hudLabel(reading: Reading): string | null {
     case 'UNKNOWN':
       return null;
     case 'HOT':
-      label = '🔥 hot';
+      label = 'cache hot';
       break;
     case 'COLD':
-      label = '❄️ cold';
+      label = 'cache cold';
       break;
+    // WARM, AGING and URGENT deliberately render identically. The threshold a session sits
+    // in is live information, and this line is not live — measured: zero repaints across
+    // 2 minutes of idle. A frozen "urgent" marker would assert something false, whereas the
+    // expiry time is true no matter how stale the render is. The tab colour carries urgency.
     case 'WARM':
-      label = `🟢 cache → ${formatClockTime(reading.expiresAt as number)} (${ttlFlavor(reading)})`;
-      break;
     case 'AGING':
-      label = `🟡 cache → ${formatClockTime(reading.expiresAt as number)} (${ttlFlavor(reading)})`;
-      break;
     case 'URGENT':
-      label = `🔴 cache → ${formatClockTime(reading.expiresAt as number)} (${ttlFlavor(reading)})`;
+      label = `cache → ${formatClockTime(reading.expiresAt as number)} (${ttlFlavor(reading)})`;
       break;
   }
   return label.length > MAX_LABEL ? `${label.slice(0, MAX_LABEL - 1)}…` : label;

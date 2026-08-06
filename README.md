@@ -28,8 +28,16 @@ driven by a background daemon writing straight to each pane's tty:
 The exact expiry time lives in the claude-hud statusline, as an extra segment:
 
 ```
-[Opus 5] │ my-project │ 🟢 cache → 11:07:42 (1h)
+[Opus 5] │ my-project │ cache → 11:07:42 (1h)
 ```
+
+That line carries a wall-clock time and nothing else — no countdown, no state marker.
+**Measured:** claude-hud repaints only while Claude Code is active (4 invocations during a
+26-second burst, then zero across the next 2 minutes of idle). So everything here is frozen
+between turns, exactly when the cache is draining. A "3:42 left" would be wrong within
+seconds and a red dot would assert urgency that may have passed — an absolute expiry time
+stays true however stale the render is. Urgency is the tab colour's job, because that
+repaints every second regardless.
 
 The tab *name* is deliberately not used: Claude Code sets it itself and rewrites it several times a
 second for its spinner, so there's no winning that fight. Tab colour (OSC 6) is the one piece of
@@ -45,10 +53,9 @@ terminal chrome nothing else touches.
   switches TTL mid-run is followed correctly.
 - **Hooks handle binding and state**, not timing: `SessionStart` binds a session to its iTerm2 pane
   via `$ITERM_SESSION_ID`, `UserPromptSubmit` flips instantly to `HOT`, `SessionEnd` unpaints the tab.
-- **The statusline shows an absolute deadline, not a countdown.** claude-hud only repaints while
-  Claude Code is active, so a relative countdown there would freeze while you sit idle — precisely
-  when the cache is draining. A frozen "3:42 left" is a lie within seconds; a frozen "→ 11:07:42"
-  stays true. The tab colour is what updates every second.
+- **The statusline shows an absolute deadline, not a countdown**, and no state marker. Measured:
+  claude-hud does not repaint at all while idle, so anything implying liveness there would be false.
+  The tab colour is what updates every second.
 
 One daemon covers every live session across all tabs and windows.
 

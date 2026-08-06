@@ -1,7 +1,7 @@
 # Testing
 
 ```bash
-npm test        # L1 + L2 + claude-hud contract + hook wrapper: 77 tests, no GUI, no tokens
+npm test        # L1 + L2 + claude-hud contract + hook wrapper: 85 tests, no GUI, no tokens
 npm run e2e     # L3: real iTerm2 — macOS + GUI only, opens and closes its own windows
 ```
 
@@ -46,6 +46,17 @@ specific `dist/index.js` to test against a particular version.
 One assertion is deliberately narrow: the "no segment when UNKNOWN" case matches `/cache →/` rather
 than `/cache/`, because claude-hud prints the project name and this repo's own directory is
 `claude-cache-countdown-iterm-plugin`. The broad version failed for that reason alone.
+
+## A measurement that changed the design
+
+Instrumenting the installed statusline launcher to log every invocation showed claude-hud
+repainting **only during activity**: 4 calls inside a 26-second burst, then zero across the next
+2 minutes of idle. The emoji state markers were removed as a direct result — on a line that
+cannot repaint, a 🔴 asserts urgency that may have passed or not yet arrived, while a wall-clock
+expiry time stays true however stale the render is.
+
+Hence `WARM`, `AGING` and `URGENT` all render identically in the HUD, and a test asserts they
+remain indistinguishable. Threshold state is live information and belongs solely to the tab colour.
 
 ## Two bugs these layers caught
 
