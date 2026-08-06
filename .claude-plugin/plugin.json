@@ -2,7 +2,10 @@
   "name": "claude-cache-countdown-iterm",
   "version": "0.1.0",
   "description": "Colours the iTerm2 tab by how much prompt-cache lifetime is left, and shows the expiry time in the claude-hud statusline",
-  "author": "Ben Norquist",
+  "author": {
+    "name": "Ben Norquist",
+    "url": "https://github.com/bnorquist"
+  },
   "hooks": {
     "SessionStart": [
       {
