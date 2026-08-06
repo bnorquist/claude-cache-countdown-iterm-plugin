@@ -6,15 +6,46 @@ A live countdown to Claude Code's **prompt-cache expiry**, surfaced in the iTerm
 > **Status: 0.2.2, in use.** 87 tests pass — unit, integration, a contract test against the real
 > claude-hud binary, and an E2E suite driving real iTerm2. Confirmed working on iTerm2 3.6.10.
 
+## Why use it?
+
+Opus 5 ($5/MTok input), standard 1h TTL:
+
+| Your next message | What the 200k context costs |
+| :--- | ---: |
+| Cache still **warm** (read at 0.1×) | **$0.10** |
+| Cache went **cold** (rewrite at 2×) | **$2.00** |
+
+Same context, 20× the price. One lapse costs $1.90 — about what 19 warm turns would have cost.
+
 ## What it looks like
 
-Tab color per session, so you can see which of your sessions is going cold without switching to it —
-driven by a background daemon writing straight to each pane's tty:
+Tab color per session, so you can see which of your sessions is going cold without switching to it.
+<img width="572" height="64" alt="Screenshot 2026-08-06 at 2 50 42 PM" src="https://github.com/user-attachments/assets/6888270f-ec5b-4eec-8ca4-ff381da2f405" />
 
 The exact expiry time lives in the claude-hud statusline, as an extra segment:
 
 ```
 [Opus 5] │ my-project │ cache → 11:07:42 (1h)
+```
+
+## Install
+
+**Prerequisite: iTerm2 must be showing its tab bar.** iTerm2 hides the tab bar when a window has only
+one tab, and a hidden tab bar means the colour is applied but invisible. Enable
+*Settings → Appearance → Tabs → Show tab bar even when there is only one tab*, or keep your sessions
+as tabs within a window rather than as separate windows.
+
+```
+/plugin marketplace add bnorquist/claude-cache-countdown-iterm-plugin
+/plugin install claude-cache-countdown-iterm
+```
+
+Restart Claude Code — the tab colouring works from here, with nothing else to configure.
+
+Then, **only if you also want the expiry time in your statusline**:
+
+```
+/claude-cache-countdown-iterm:install
 ```
 
 ## How it works, briefly
@@ -30,54 +61,6 @@ The exact expiry time lives in the claude-hud statusline, as an extra segment:
 - **The statusline shows the expiration timestamp** 
 
 One daemon covers every live session across all tabs and windows.
-
-## Install
-
-**Prerequisite: iTerm2 must be showing its tab bar.** iTerm2 hides the tab bar when a window has only
-one tab, and a hidden tab bar means the colour is applied but invisible. Enable
-*Settings → Appearance → Tabs → Show tab bar even when there is only one tab*, or keep your sessions
-as tabs within a window rather than as separate windows.
-
-### Install as a plugin (recommended)
-
-```
-/plugin marketplace add bnorquist/claude-cache-countdown-iterm-plugin
-/plugin install claude-cache-countdown-iterm
-```
-
-Restart Claude Code — the tab colouring works from here, with nothing else to configure.
-
-Then, **only if you also want the expiry time in your statusline**:
-
-```
-/claude-cache-countdown-iterm:install
-```
-
-That step exists because a plugin manifest cannot set `statusLine.command`. There is one statusline
-per user, and our segment is not a statusline — it is an `--extra-cmd` flag appended *inside*
-claude-hud's existing command. No manifest can express "append a flag to whatever another plugin put
-in that setting", which is why claude-hud itself ships a `/claude-hud:setup` command rather than
-declaring a statusline. Skip it and you lose only the `cache → 11:07:42 (1h)` text.
-
-All four hooks come from `.claude-plugin/plugin.json`, so **nothing edits your `hooks` config**;
-`/plugin uninstall` removes them completely. The single `settings.json` change is that
-`--extra-cmd` append, backed up first and reversed by `/claude-cache-countdown-iterm:uninstall`.
-
-`dist/` is committed on purpose: Claude Code does not build plugins on install, so the compiled
-output has to ship (claude-hud does the same).
-
-
-## How it starts automatically
-
-There is no launchd agent, login item, or background service to manage.
-
-- `SessionStart` fires when you open a session. It records the pane binding and lazily spawns the
-  daemon if one isn't already running — guarded by a pidfile that reclaims itself after a crash, so
-  six concurrent sessions still produce exactly one daemon.
-- The daemon ticks once a second, painting only tabs whose state actually changed.
-- When the last session ends, it clears every tab it painted and exits after ~60s idle.
-
-So it's running exactly when you have Claude Code open, and gone when you don't.
 
 ```bash
 node dist/src/cli.js doctor     # detected tty, iTerm session id, daemon status, effective config
