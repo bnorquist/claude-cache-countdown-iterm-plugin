@@ -11,9 +11,15 @@
       "name": "claude-cache-countdown-iterm",
       "source": "./",
       "description": "Colours the iTerm2 tab by how much prompt-cache lifetime is left, and shows the expiry time in the claude-hud statusline. macOS + iTerm2.",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "license": "MIT",
-      "keywords": ["iterm2", "statusline", "prompt-caching", "cost", "hooks"]
+      "keywords": [
+        "iterm2",
+        "statusline",
+        "prompt-caching",
+        "cost",
+        "hooks"
+      ]
     }
   ]
 }
