@@ -27,10 +27,16 @@ The exact expiry time lives in the claude-hud statusline, as an extra segment:
 
 ## Install
 
-**Prerequisite: iTerm2 must be showing its tab bar.** iTerm2 hides the tab bar when a window has only
-one tab, and a hidden tab bar means the colour is applied but invisible. Enable
-*Settings → Appearance → Tabs → Show tab bar even when there is only one tab*, or keep your sessions
+#### Prerequisites: 
+
+- [Claude-hud](https://github.com/jarrodwatts/claude-hud)
+- iTerm2 must be showing its tab bar.** iTerm2 hides the tab bar when a window has only
+one tab, and a hidden tab bar means the colour is applied but invisible. 
+- Enable *Settings → Appearance → Tabs → Show tab bar even when there is only one tab*, or keep your sessions
 as tabs within a window rather than as separate windows.
+
+
+Then
 
 ```
 /plugin marketplace add bnorquist/claude-cache-countdown-iterm-plugin
