@@ -37,8 +37,9 @@ prefixed `✓` when something changed and `·` when it was already in place:
 
 1. writes `~/.claude/cache-countdown.json` (defaults; skipped if the file exists — never overwritten)
 2. writes `~/.claude/cache-countdown-hud.sh`, the launcher the statusline points at
-3. appends `--extra-cmd '<launcher>'` **inside** claude-hud's `bash -c '…'` command, after backing
-   up `settings.json` to `settings.json.cache-countdown.bak`
+3. appends `--extra-cmd '<launcher>'` **inside** claude-hud's `bash -c '…'` command, plus the
+   `export CLAUDE_HUD_ALLOW_EXTRA_CMD=1` that claude-hud 0.7.0+ requires before it will honour the
+   flag, after backing up `settings.json` to `settings.json.cache-countdown.bak`
 
 ## Step 3: Report what happened
 
@@ -50,6 +51,10 @@ Read the output and tell the user plainly:
   installer deliberately left their statusline alone. Explain that this segment is a claude-hud
   feature (`--extra-cmd`), so it needs claude-hud as the statusline; tab colouring works regardless.
 - **"already has --extra-cmd"** → already wired; nothing to do.
+- **"set CLAUDE_HUD_ALLOW_EXTRA_CMD=1 on the existing --extra-cmd statusline"** → the wiring
+  predated claude-hud 0.7.0, which put `--extra-cmd` behind that env gate. claude-hud was parsing
+  the flag and discarding it, so the segment vanished with no error anywhere. Now repaired; tell
+  them to restart Claude Code.
 - **"settings.json is not valid JSON"** → it refused to touch the file. Ask them to fix the JSON.
 
 Do not hand-edit `settings.json` yourself — the installer handles the splice, including the quoting

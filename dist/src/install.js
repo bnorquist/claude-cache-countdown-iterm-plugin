@@ -74,6 +74,30 @@ export function hudFlag() {
     return `--extra-cmd '${hudLauncherPath()}'`;
 }
 /**
+ * claude-hud 0.7.0 put --extra-cmd behind an opt-in env gate: parseExtraCmdArg() returns null
+ * unless this is 1/true/yes/on, so the flag is accepted and then silently ignored. The failure
+ * is invisible — the statusline renders normally, just without our segment — so the gate has to
+ * be set wherever the flag is, not left to the user's shell profile.
+ */
+export const HUD_ALLOW_ENV = 'CLAUDE_HUD_ALLOW_EXTRA_CMD';
+const HUD_ALLOW_EXPORT = `export ${HUD_ALLOW_ENV}=1;`;
+/**
+ * Set the env gate inside the statusline command, next to the flag it unlocks.
+ *
+ * For `bash -c '…'` the export goes just after the opening quote — the one anchor in a
+ * hand-tuned 400-character command that is safe to match. Outside that shape a leading
+ * `VAR=1 ` assignment prefix does the same job.
+ */
+export function withHudAllowEnv(command) {
+    if (command.includes(HUD_ALLOW_ENV))
+        return command;
+    const bashDashC = /(\bbash\s+-c\s+')/;
+    if (bashDashC.test(command)) {
+        return command.replace(bashDashC, `$1${HUD_ALLOW_EXPORT} `);
+    }
+    return `${HUD_ALLOW_ENV}=1 ${command}`;
+}
+/**
  * Add the flag to an existing statusline command, in the right place.
  *
  * claude-hud's own installer produces `bash -c '…exec node …/index.js'`. Appending after the
@@ -204,11 +228,22 @@ export function installStatusline(settingsPath = settingsFile()) {
             message: 'statusline does not appear to be claude-hud; skipped HUD wiring',
         };
     }
+    // Wired by an older install, before claude-hud gated the flag: the flag is there but the
+    // gate is not, so the segment silently never renders. Repair in place rather than skipping.
     if (statusLine.command.includes('--extra-cmd')) {
-        return { changed: false, message: 'statusline already has --extra-cmd; left as-is' };
+        if (statusLine.command.includes(HUD_ALLOW_ENV)) {
+            return { changed: false, message: 'statusline already has --extra-cmd; left as-is' };
+        }
+        copyFileSync(settingsPath, `${settingsPath}.cache-countdown.bak`);
+        statusLine.command = withHudAllowEnv(statusLine.command);
+        writeFileSync(settingsPath, `${JSON.stringify(settings, null, 2)}\n`);
+        return {
+            changed: true,
+            message: `set ${HUD_ALLOW_ENV}=1 on the existing --extra-cmd statusline (backup at ${settingsPath}.cache-countdown.bak)`,
+        };
     }
     copyFileSync(settingsPath, `${settingsPath}.cache-countdown.bak`);
-    statusLine.command = withHudFlag(statusLine.command);
+    statusLine.command = withHudAllowEnv(withHudFlag(statusLine.command));
     writeFileSync(settingsPath, `${JSON.stringify(settings, null, 2)}\n`);
     return {
         changed: true,
@@ -224,6 +259,9 @@ export function uninstallStatusline(settingsPath = settingsFile()) {
         return { changed: false, message: 'no statusLine.command' };
     }
     const stripped = statusLine.command
+        // Only ours to remove once the flag goes with it — the gate is meaningless without a flag.
+        .replace(new RegExp(`export ${HUD_ALLOW_ENV}=1;\\s*`, 'g'), '')
+        .replace(new RegExp(`${HUD_ALLOW_ENV}=1\\s+`, 'g'), '')
         .replace(/\s*--extra-cmd(=|\s+)"[^"]*cache-countdown-hud\.sh"/g, '')
         .replace(/\s*--extra-cmd(=|\s+)'[^']*cache-countdown-hud\.sh'/g, '')
         .replace(/\s*--extra-cmd(=|\s+)\S*cache-countdown-hud\.sh/g, '')

@@ -7,6 +7,7 @@ import { acquireLock, releaseLock } from '../src/daemon.js';
 import { parseHookInput, ttyFromAncestors } from '../src/hooks.js';
 import {
   hudLauncherScript,
+  withHudAllowEnv,
   withHudFlag,
   writeHudLauncher,
   installHooks,
@@ -122,10 +123,47 @@ test('installing appends --extra-cmd and preserves the existing command verbatim
   const result = installStatusline(path);
   assert.equal(result.changed, true);
   const after = JSON.parse(readFileSync(path, 'utf8')) as { statusLine: { command: string } };
-  assert.ok(after.statusLine.command.startsWith(HUD_COMMAND), 'original command is untouched');
   assert.match(after.statusLine.command, /--extra-cmd/);
-  // A hand-tuned statusline is the user's; we add to it and never rewrite it.
+  assert.match(after.statusLine.command, /CLAUDE_HUD_ALLOW_EXTRA_CMD=1/);
+  // A hand-tuned statusline is the user's; we only add to it. The two things we add are the
+  // flag and the gate that makes the flag do anything — stripping both must give it back whole.
+  assert.equal(uninstallStatusline(path).changed, true);
+  assert.equal(JSON.parse(readFileSync(path, 'utf8')).statusLine.command, HUD_COMMAND);
   assert.ok(readFileSync(`${path}.cache-countdown.bak`, 'utf8').includes('claude-hud'));
+});
+
+/**
+ * The bug this pins: claude-hud 0.7.0 put --extra-cmd behind CLAUDE_HUD_ALLOW_EXTRA_CMD, so an
+ * install done before that upgrade leaves a flag claude-hud parses and then discards. Nothing
+ * errors — the statusline just renders without our segment — so install has to repair it rather
+ * than report "already wired" and skip.
+ */
+test('an install predating the env gate gets the gate added, not skipped', () => {
+  const home = tmpHome();
+  const stale = withHudFlag(HUD_COMMAND, '/home/me/.claude/cache-countdown-hud.sh');
+  assert.doesNotMatch(stale, /CLAUDE_HUD_ALLOW_EXTRA_CMD/, 'precondition: gate is absent');
+  const path = settingsAt(home, { statusLine: { type: 'command', command: stale } });
+
+  const result = installStatusline(path);
+  assert.equal(result.changed, true);
+  assert.match(result.message, /CLAUDE_HUD_ALLOW_EXTRA_CMD/);
+  const after = JSON.parse(readFileSync(path, 'utf8')) as { statusLine: { command: string } };
+  // The gate must land inside the bash -c script, where the flag is — a leading assignment
+  // outside the wrapper would set it for nothing.
+  assert.match(after.statusLine.command, /bash -c 'export CLAUDE_HUD_ALLOW_EXTRA_CMD=1; /);
+  assert.equal(after.statusLine.command.match(/--extra-cmd/g)?.length, 1, 'flag not duplicated');
+});
+
+test('the gate is set once, inside the bash -c wrapper', () => {
+  assert.equal(
+    withHudAllowEnv("bash -c 'exec node hud.js'"),
+    "bash -c 'export CLAUDE_HUD_ALLOW_EXTRA_CMD=1; exec node hud.js'"
+  );
+  // Idempotent: a second pass must not stack a second export.
+  const once = withHudAllowEnv("bash -c 'exec node hud.js'");
+  assert.equal(withHudAllowEnv(once), once);
+  // Outside a bash -c wrapper an assignment prefix does the same job.
+  assert.equal(withHudAllowEnv('node hud.js'), 'CLAUDE_HUD_ALLOW_EXTRA_CMD=1 node hud.js');
 });
 
 test('installing twice changes nothing the second time', () => {

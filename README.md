@@ -51,6 +51,10 @@ Then, **only if you also want the expiry time in your statusline**:
 /claude-cache-countdown-iterm:install
 ```
 
+Re-run that after a claude-hud upgrade. It is idempotent, and it repairs the wiring rather than
+just reporting it — claude-hud 0.7.0 put `--extra-cmd` behind `CLAUDE_HUD_ALLOW_EXTRA_CMD`, which
+made the segment disappear from otherwise-working installs with no error anywhere.
+
 ## How it works, briefly
 
 - **Clock source is the transcript, not a hook.** The cache is rewritten on *every* API request,
