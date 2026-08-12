@@ -14,6 +14,7 @@ import {
 import { processAlive } from './proc.js';
 import { hudPayload } from './render/hud.js';
 import { listStates, readState } from './state.js';
+import { newerSibling, selfVersionDir } from './version.js';
 
 const USAGE = `cache-countdown <command>
 
@@ -109,6 +110,10 @@ async function main(): Promise<void> {
             termProgram: process.env.TERM_PROGRAM ?? null,
             detectedTty: ttyFromAncestors(),
             daemon: status,
+            versionDir: selfVersionDir(import.meta.url),
+            // Non-null means a running daemon is serving stale code and will hand over
+            // within a minute. Null is the normal case, including any plain checkout.
+            newerVersionInstalled: newerSibling(selfVersionDir(import.meta.url)),
             config: loadConfig(),
           },
           null,

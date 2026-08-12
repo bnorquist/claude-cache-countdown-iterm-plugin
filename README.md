@@ -68,6 +68,8 @@ made the segment disappear from otherwise-working installs with no error anywher
 - **The statusline shows the expiration timestamp**
 - **Abandoned sessions are reaped.** A terminal that is quit or crashes never fires `SessionEnd`,
   so the daemon also tracks the pid owning each pane and drops the session when it exits.
+- **Updates take effect without a restart.** A plugin update cannot restart a running process, so
+  the daemon watches for a newer version in the plugin cache and hands over to it.
 
 One daemon covers every live session across all tabs and windows.
 

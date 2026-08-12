@@ -1,7 +1,7 @@
 # Testing
 
 ```bash
-npm test        # L1 + L2 + claude-hud contract + hook wrapper: 95 tests, no GUI, no tokens
+npm test        # L1 + L2 + claude-hud contract + hook wrapper: 103 tests, no GUI, no tokens
 npm run e2e     # L3: real iTerm2 — macOS + GUI only, opens and closes its own windows
 ```
 
@@ -25,7 +25,7 @@ cache to expire; `lastRequestAt` is data, so the tests time-travel by writing it
 defaults broke the moment those defaults changed. Boundary tests now derive their offsets from
 `DEFAULT_CONFIG`, so retuning the thresholds cannot silently invalidate them.
 
-## Three properties worth knowing about
+## Four properties worth knowing about
 
 **Sidechain exclusion.** Subagent requests are logged into the same transcript but run against their
 own cache prefixes, so counting one reports a warm cache that does not exist. Asserted in both
@@ -38,6 +38,14 @@ records the pid of the `claude` process owning the pane, and the engine reaps a 
 is gone *without* writing to the tty, which by then may belong to someone else. Asserted in
 `engine.test.ts`, including the case that motivated it: iTerm reuses `wNtM` indices, so a dead
 session collides with a live one over the same tab key and could shadow it.
+
+**Hand-off on update.** `claude plugin update` unpacks a new version and rewrites the manifest, but
+cannot touch a running process — so hooks and slash commands jump to the new version while the daemon
+keeps serving the old one, with nothing to indicate the split. The daemon therefore looks for a newer
+sibling in the plugin cache and hands over. `version.test.ts` pins the two properties that keep this
+safe: the target must be strictly newer (so control cannot bounce back and loop), and its `cli.js`
+must already exist (so a mid-unpack directory cannot win and leave no daemon at all). A plain
+checkout has a repo name rather than a version, so it never hands over.
 
 **Diff-and-skip.** An unchanged state must write *zero* bytes. Without it, six live sessions would
 mean six tty writes every second, forever. Asserted at both the painter and engine level.

@@ -1,11 +1,18 @@
 import { spawn } from 'node:child_process';
 import { mkdirSync, openSync, readFileSync, unlinkSync, writeFileSync, closeSync } from 'node:fs';
+import { join } from 'node:path';
 import { loadConfig } from './config.js';
 import { Engine } from './engine.js';
 import { pidFile, stateDir } from './paths.js';
 import { processAlive } from './proc.js';
 import { TtySink } from './render/sink.js';
 import { listStates } from './state.js';
+import { newerSibling, selfVersionDir } from './version.js';
+/**
+ * How often the daemon looks for a newer installed version. Updates are rare and the check
+ * lists a directory, so this is deliberately far slower than the tick.
+ */
+const UPDATE_CHECK_MS = 60_000;
 /**
  * Exclusive-create pidfile, with reclaim of a stale one. A daemon killed with SIGKILL
  * leaves its pidfile behind; without the liveness check that would block every future
@@ -52,16 +59,20 @@ export function releaseLock() {
         /* nothing to release */
     }
 }
+/** Launch a detached daemon from a specific cli.js. The caller must not hold the lock. */
+function spawnDaemon(cliPath) {
+    const child = spawn(process.execPath, [cliPath, 'daemon'], {
+        detached: true,
+        stdio: 'ignore',
+    });
+    child.unref();
+}
 /** Start a detached daemon if one is not already running. Called from SessionStart. */
 export function ensureDaemon() {
     if (!acquireLock())
         return; // someone else holds it
     releaseLock(); // the child will take it; we only probed
-    const child = spawn(process.execPath, [new URL('./cli.js', import.meta.url).pathname, 'daemon'], {
-        detached: true,
-        stdio: 'ignore',
-    });
-    child.unref();
+    spawnDaemon(new URL('./cli.js', import.meta.url).pathname);
 }
 export async function runDaemon() {
     if (!acquireLock()) {
@@ -85,6 +96,8 @@ export async function runDaemon() {
     process.on('SIGTERM', shutdown);
     process.on('SIGHUP', shutdown);
     let idleSince = null;
+    let lastUpdateCheck = 0;
+    let successor = null;
     while (!stopping) {
         const now = Date.now();
         try {
@@ -102,12 +115,22 @@ export async function runDaemon() {
             // A bad tick must not kill the daemon; the next one may well succeed.
             process.stderr.write(`cache-countdown: tick failed: ${String(err)}\n`);
         }
+        if (now - lastUpdateCheck >= UPDATE_CHECK_MS) {
+            lastUpdateCheck = now;
+            successor = newerSibling(selfVersionDir(import.meta.url));
+            if (successor)
+                break;
+        }
         await new Promise((resolve) => setTimeout(resolve, cfg.tickSeconds * 1000));
     }
     if (!stopping) {
         engine.clearAll();
         sink.closeAll();
         releaseLock();
+        // Hand off only after the lock is free, so the replacement can take it. It is strictly
+        // newer, so it cannot see us as its own successor and bounce control back.
+        if (successor)
+            spawnDaemon(join(successor, 'dist', 'src', 'cli.js'));
     }
 }
 /** True when a live daemon holds the pidfile. */
