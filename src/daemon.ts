@@ -3,18 +3,9 @@ import { mkdirSync, openSync, readFileSync, unlinkSync, writeFileSync, closeSync
 import { loadConfig } from './config.js';
 import { Engine } from './engine.js';
 import { pidFile, stateDir } from './paths.js';
+import { processAlive } from './proc.js';
 import { TtySink } from './render/sink.js';
 import { listStates } from './state.js';
-
-function processAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (err) {
-    // EPERM means it exists but belongs to someone else — still alive.
-    return (err as NodeJS.ErrnoException).code === 'EPERM';
-  }
-}
 
 /**
  * Exclusive-create pidfile, with reclaim of a stale one. A daemon killed with SIGKILL

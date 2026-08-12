@@ -20,20 +20,7 @@ export function parseHookInput(raw) {
         return {};
     }
 }
-/**
- * Find the pane's tty.
- *
- * Measured: Claude Code gives hook subprocesses no controlling terminal, so `tty` and
- * `ps -o tty= -p $$` both report `??`. The `claude` process itself does hold it, so walk
- * up the parent chain and take the first ancestor with a real tty:
- *
- *   46413 34039 ??       /bin/zsh     <- this process
- *   34039 32945 ttys007  claude       <- first ancestor with a tty
- *
- * Returns null rather than guessing: writing escape sequences to a wrong device would
- * paint an unrelated pane.
- */
-export function ttyFromAncestors(startPid = process.ppid, maxHops = 8) {
+export function paneOwner(startPid = process.ppid, maxHops = 8) {
     let pid = startPid;
     for (let hop = 0; hop < maxHops && pid > 1; hop++) {
         let out;
@@ -52,12 +39,15 @@ export function ttyFromAncestors(startPid = process.ppid, maxHops = 8) {
         const parentPid = Number.parseInt(parts[0], 10);
         const tty = parts[1];
         if (tty && tty !== '??' && tty !== '?')
-            return `/dev/${tty}`;
+            return { tty: `/dev/${tty}`, pid };
         if (!Number.isFinite(parentPid))
             return null;
         pid = parentPid;
     }
     return null;
+}
+export function ttyFromAncestors(startPid = process.ppid, maxHops = 8) {
+    return paneOwner(startPid, maxHops)?.tty ?? null;
 }
 function bind(input) {
     const sessionId = input.session_id;
@@ -68,9 +58,11 @@ function bind(input) {
         transcriptPath: input.transcript_path ?? null,
         projectLabel: input.cwd ? basename(input.cwd) : '',
     };
-    const tty = ttyFromAncestors();
-    if (tty)
-        patch.tty = tty;
+    const owner = paneOwner();
+    if (owner) {
+        patch.tty = owner.tty;
+        patch.ownerPid = owner.pid;
+    }
     return patchState(sessionId, patch);
 }
 /**

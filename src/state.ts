@@ -10,6 +10,7 @@ export function emptyState(sessionId: string): SessionState {
     tty: null,
     transcriptPath: null,
     projectLabel: '',
+    ownerPid: null,
     active: false,
     lastRequestAt: null,
     ttlSeconds: null,

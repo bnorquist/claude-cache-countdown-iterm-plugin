@@ -52,12 +52,16 @@ export class TtySink {
 /** Test double: records writes instead of touching a device. */
 export class MemorySink {
     writes = [];
+    /** Devices that reject writes, mirroring TtySink's behaviour for a vanished pane. */
+    dead = new Set();
     write(tty, data) {
+        if (this.dead.has(tty))
+            return false;
         this.writes.push({ tty, data });
         return true;
     }
-    isDead() {
-        return false;
+    isDead(tty) {
+        return this.dead.has(tty);
     }
     close() { }
     closeAll() { }

@@ -1,7 +1,8 @@
 import { stat } from 'node:fs/promises';
 import { evaluate } from './clock.js';
 import { Painter } from './render/painter.js';
-import { listStates, patchState } from './state.js';
+import { processAlive } from './proc.js';
+import { deleteState, listStates, patchState } from './state.js';
 import { createCursor, newestQualifying, readNew, TTL_ASSUMED, ttlFromUsage, } from './transcript.js';
 /**
  * How far back to look when a session is first seen. Transcripts reach tens of megabytes,
@@ -23,7 +24,17 @@ export class Engine {
         this.painter = new Painter(sink, cfg);
     }
     async tick(now) {
-        const states = listStates();
+        let reaped = 0;
+        const states = [];
+        for (const state of listStates()) {
+            if (this.abandoned(state, now)) {
+                this.reap(state);
+                reaped++;
+            }
+            else {
+                states.push(state);
+            }
+        }
         const seen = new Set(states.map((s) => s.sessionId));
         // Sessions whose state file vanished without a SessionEnd: stop tracking them. We
         // cannot unpaint them (their tty may be gone) beyond a best-effort attempt.
@@ -38,7 +49,33 @@ export class Engine {
             targets.push({ state: updated, reading: evaluate(updated, this.cfg, now) });
         }
         const written = this.painter.paint(targets);
-        return { sessions: states.length, written };
+        return { sessions: states.length, written, reaped };
+    }
+    /**
+     * A state file whose session is gone. SessionEnd handles the ordinary exit; this covers
+     * the terminal that was quit, crashed, or killed, which fires no hook at all.
+     *
+     * Left in place, such a file keeps the daemon alive forever (sessions never reaches zero),
+     * collides with a live session over the reused iTerm tab index, and — worst — names a tty
+     * that macOS has since handed to an unrelated pane.
+     */
+    abandoned(state, now) {
+        if (state.ownerPid !== null)
+            return !processAlive(state.ownerPid);
+        // Written before ownerPid existed, or by a hook that could not resolve the pane. Age is
+        // all we have; the threshold is a day, well past any TTL we could be counting down.
+        const age = now - Date.parse(state.updatedAt);
+        return Number.isFinite(age) && age > this.cfg.staleStateSeconds * 1000;
+    }
+    /**
+     * Delete the state without touching the tty. The device may now belong to another pane,
+     * and a reset written there would clear a tab colour that is not ours to clear.
+     */
+    reap(state) {
+        this.painter.forget(state);
+        this.tracked.delete(state.sessionId);
+        this.lastSeenIds.delete(state.sessionId);
+        deleteState(state.sessionId);
     }
     /** Pull any new transcript records into the session's persisted state. */
     async refresh(state, now) {

@@ -40,8 +40,17 @@ export function parseHookInput(raw: string): HookInput {
  *
  * Returns null rather than guessing: writing escape sequences to a wrong device would
  * paint an unrelated pane.
+ *
+ * That ancestor's pid is returned alongside the device. It is the session's liveness
+ * signal: while it runs the tty is still ours, and once it is gone the state file is
+ * garbage the daemon must reap rather than keep painting.
  */
-export function ttyFromAncestors(startPid: number = process.ppid, maxHops = 8): string | null {
+export interface PaneOwner {
+  tty: string;
+  pid: number;
+}
+
+export function paneOwner(startPid: number = process.ppid, maxHops = 8): PaneOwner | null {
   let pid = startPid;
   for (let hop = 0; hop < maxHops && pid > 1; hop++) {
     let out: string;
@@ -57,11 +66,15 @@ export function ttyFromAncestors(startPid: number = process.ppid, maxHops = 8): 
     if (parts.length < 2) return null;
     const parentPid = Number.parseInt(parts[0] as string, 10);
     const tty = parts[1] as string;
-    if (tty && tty !== '??' && tty !== '?') return `/dev/${tty}`;
+    if (tty && tty !== '??' && tty !== '?') return { tty: `/dev/${tty}`, pid };
     if (!Number.isFinite(parentPid)) return null;
     pid = parentPid;
   }
   return null;
+}
+
+export function ttyFromAncestors(startPid: number = process.ppid, maxHops = 8): string | null {
+  return paneOwner(startPid, maxHops)?.tty ?? null;
 }
 
 function bind(input: HookInput): SessionState | null {
@@ -72,8 +85,11 @@ function bind(input: HookInput): SessionState | null {
     transcriptPath: input.transcript_path ?? null,
     projectLabel: input.cwd ? basename(input.cwd) : '',
   };
-  const tty = ttyFromAncestors();
-  if (tty) patch.tty = tty;
+  const owner = paneOwner();
+  if (owner) {
+    patch.tty = owner.tty;
+    patch.ownerPid = owner.pid;
+  }
   return patchState(sessionId, patch);
 }
 

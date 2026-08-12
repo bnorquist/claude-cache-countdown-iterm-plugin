@@ -1,7 +1,7 @@
 # Testing
 
 ```bash
-npm test        # L1 + L2 + claude-hud contract + hook wrapper: 87 tests, no GUI, no tokens
+npm test        # L1 + L2 + claude-hud contract + hook wrapper: 95 tests, no GUI, no tokens
 npm run e2e     # L3: real iTerm2 — macOS + GUI only, opens and closes its own windows
 ```
 
@@ -25,12 +25,19 @@ cache to expire; `lastRequestAt` is data, so the tests time-travel by writing it
 defaults broke the moment those defaults changed. Boundary tests now derive their offsets from
 `DEFAULT_CONFIG`, so retuning the thresholds cannot silently invalidate them.
 
-## Two properties worth knowing about
+## Three properties worth knowing about
 
 **Sidechain exclusion.** Subagent requests are logged into the same transcript but run against their
 own cache prefixes, so counting one reports a warm cache that does not exist. Asserted in both
 `transcript.test.ts` (record selection by uuid) and `engine.test.ts` (ten subagent responses must not
 move the main deadline).
+
+**Owner liveness.** A terminal that is quit or crashes fires no `SessionEnd`, so its state file
+outlives the session — and macOS hands the abandoned tty to the next pane it opens. State therefore
+records the pid of the `claude` process owning the pane, and the engine reaps a session whose owner
+is gone *without* writing to the tty, which by then may belong to someone else. Asserted in
+`engine.test.ts`, including the case that motivated it: iTerm reuses `wNtM` indices, so a dead
+session collides with a live one over the same tab key and could shadow it.
 
 **Diff-and-skip.** An unchanged state must write *zero* bytes. Without it, six live sessions would
 mean six tty writes every second, forever. Asserted at both the painter and engine level.

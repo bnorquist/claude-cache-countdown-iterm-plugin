@@ -160,6 +160,39 @@ test('splits in one tab collapse to a single key, and the most urgent one wins',
   assert.equal(sink.writes[0]?.tty, '/dev/ttys101', 'the urgent session owns the tab colour');
 });
 
+test('a dead pane in a tab does not swallow the tab colour', () => {
+  // The most urgent session's device has gone away. Its colour still belongs to the tab,
+  // so a surviving pane in the same tab carries it — rather than the tab going unpainted.
+  const sink = new MemorySink();
+  const dead = '/dev/ttys101';
+  sink.dead.add(dead);
+
+  const painter = new Painter(sink, cfg);
+  const warm = target({ sessionId: 'a', itermSessionId: 'w1t2p0:AAA', tty: '/dev/ttys100' }, T0 + 1000);
+  const urgent = target({ sessionId: 'b', itermSessionId: 'w1t2p1:BBB', tty: dead }, T0 + 290_000);
+
+  assert.equal(painter.paint([warm, urgent]), 1);
+  assert.equal(sink.writes.at(-1)?.tty, '/dev/ttys100', 'the live pane is written to instead');
+  // #D6A21B — the surviving pane's own reading, not the dead one's.
+  assert.match(sink.dataFor('/dev/ttys100'), /brightness;214/);
+});
+
+test('a failed write falls through to another pane in the same tab', () => {
+  // Not pre-marked dead: the sink only learns the device is gone when the write fails.
+  const sink = new MemorySink();
+  const failing = '/dev/ttys101';
+  sink.dead.add(failing);
+  sink.isDead = () => false;
+
+  const painter = new Painter(sink, cfg);
+  const warm = target({ sessionId: 'a', itermSessionId: 'w1t2p0:AAA', tty: '/dev/ttys100' }, T0 + 1000);
+  const urgent = target({ sessionId: 'b', itermSessionId: 'w1t2p1:BBB', tty: failing }, T0 + 290_000);
+
+  assert.equal(painter.paint([warm, urgent]), 1);
+  assert.equal(sink.writes.at(-1)?.tty, '/dev/ttys100');
+  assert.match(sink.dataFor('/dev/ttys100'), /brightness;196/, 'carrying the URGENT colour');
+});
+
 test('sessions without a tty are skipped rather than guessed at', () => {
   const sink = new MemorySink();
   const painter = new Painter(sink, cfg);

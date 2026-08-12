@@ -65,7 +65,9 @@ made the segment disappear from otherwise-working installs with no error anywher
   switches TTL mid-run is followed correctly.
 - **Hooks handle binding and state**: `SessionStart` binds a session to its iTerm2 pane
   via `$ITERM_SESSION_ID`, `UserPromptSubmit` flips instantly to `HOT`, `SessionEnd` unpaints the tab.
-- **The statusline shows the expiration timestamp** 
+- **The statusline shows the expiration timestamp**
+- **Abandoned sessions are reaped.** A terminal that is quit or crashes never fires `SessionEnd`,
+  so the daemon also tracks the pid owning each pane and drops the session when it exits.
 
 One daemon covers every live session across all tabs and windows.
 

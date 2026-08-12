@@ -8,6 +8,7 @@ export function emptyState(sessionId) {
         tty: null,
         transcriptPath: null,
         projectLabel: '',
+        ownerPid: null,
         active: false,
         lastRequestAt: null,
         ttlSeconds: null,

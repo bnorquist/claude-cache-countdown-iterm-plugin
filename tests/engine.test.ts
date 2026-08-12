@@ -144,6 +144,76 @@ test('a vanished state file stops tracking without throwing', async () => {
   assert.equal(after.written, 0);
 });
 
+test('a session whose owning process is gone is reaped, tty untouched', async () => {
+  const id = 'sess-dead';
+  freshSession(id, assistantRecord({ timestamp: new Date(T0).toISOString(), ttl: '1h' }));
+  patchState(id, { ownerPid: 999999 }); // a pid that cannot be running
+  const sink = new MemorySink();
+  const engine = new Engine(cfg, sink);
+
+  const summary = await engine.tick(T0 + 1_000);
+  assert.equal(summary.reaped, 1);
+  assert.equal(summary.sessions, 0, 'so the daemon can eventually idle out');
+  assert.equal(readState(id), null, 'the state file is gone');
+  // Its tty has very likely been handed to another pane by now, so we must not write to it.
+  assert.equal(sink.writes.length, 0);
+});
+
+test('a session with a live owner survives the reaper', async () => {
+  const id = 'sess-live';
+  freshSession(id, assistantRecord({ timestamp: new Date(T0).toISOString(), ttl: '1h' }));
+  patchState(id, { ownerPid: process.pid });
+  const engine = new Engine(cfg, new MemorySink());
+
+  const summary = await engine.tick(T0 + 1_000);
+  assert.equal(summary.reaped, 0);
+  assert.equal(summary.sessions, 1);
+});
+
+test('a legacy state file with no owner pid is reaped on age alone', async () => {
+  const id = 'sess-legacy';
+  freshSession(id, assistantRecord({ timestamp: new Date(T0).toISOString(), ttl: '1h' }));
+  const engine = new Engine(cfg, new MemorySink());
+
+  // Fresh enough to keep, even though we cannot check its owner.
+  assert.equal((await engine.tick(T0)).reaped, 0);
+  const state = readState(id);
+  assert.equal(state?.ownerPid, null);
+
+  const wellPast = Date.parse(state!.updatedAt) + (cfg.staleStateSeconds + 60) * 1000;
+  assert.equal((await engine.tick(wellPast)).reaped, 1);
+  assert.equal(readState(id), null);
+});
+
+test('a dead tab index reused by a new session does not shadow it', async () => {
+  const home = tmpHome();
+  const sink = new MemorySink();
+
+  // Yesterday's session: same w1t0 as the live one below, because iTerm reuses the index.
+  const stale = 'stale-1';
+  patchState(stale, {
+    transcriptPath: writeTranscript(home, `${stale}.jsonl`, assistantRecord({ timestamp: new Date(T0 - 300_000).toISOString(), ttl: '5m' })),
+    itermSessionId: 'w1t0p0:OLD-UUID',
+    tty: '/dev/ttys777',
+    ownerPid: 999999,
+  });
+  const live = 'live-1';
+  patchState(live, {
+    transcriptPath: writeTranscript(home, `${live}.jsonl`, assistantRecord({ timestamp: new Date(T0).toISOString(), ttl: '5m' })),
+    itermSessionId: 'w1t0p0:NEW-UUID',
+    tty: '/dev/ttys778',
+    ownerPid: process.pid,
+  });
+
+  const engine = new Engine(cfg, sink);
+  const summary = await engine.tick(T0 + 10_000);
+
+  assert.equal(summary.reaped, 1);
+  assert.equal(summary.written, 1);
+  assert.equal(sink.writes[0]?.tty, '/dev/ttys778', 'the live pane owns the tab');
+  assert.equal(sink.dataFor('/dev/ttys777'), '', 'the recycled device is never written to');
+});
+
 test('a corrupt state file is ignored rather than crashing the tick', async () => {
   tmpHome();
   writeFileSync(stateFile('broken'), '{ this is not json');

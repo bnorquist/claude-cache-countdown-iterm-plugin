@@ -13,6 +13,13 @@ export interface SessionState {
   tty: string | null;
   transcriptPath: string | null;
   projectLabel: string;
+  /**
+   * Pid of the `claude` process that owns the pane. The daemon reaps a session whose owner
+   * is gone: a terminal that is quit or crashes never fires SessionEnd, and macOS hands the
+   * abandoned tty to the next pane it opens — so a state file outliving its process makes
+   * the daemon paint someone else's tab. Null in state files written before 0.2.3.
+   */
+  ownerPid: number | null;
   /** A request is in flight (set by UserPromptSubmit, cleared by Stop). Advisory — see stuckHotSeconds. */
   active: boolean;
   /** ISO timestamp of the newest qualifying assistant record. The cache-write moment. */
@@ -32,6 +39,8 @@ export interface Config {
   coldRetentionSeconds: number;
   stuckHotSeconds: number;
   idleExitSeconds: number;
+  /** Age at which a state file with no known owner pid is reaped. Legacy files only. */
+  staleStateSeconds: number;
   renderTabColor: boolean;
   colors: Record<Exclude<CacheState, 'UNKNOWN'>, string>;
 }

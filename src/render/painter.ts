@@ -18,7 +18,14 @@ const URGENCY: Record<CacheState, number> = {
   UNKNOWN: 0,
 };
 
-/** "w1t0p0:2C35EA6B-..." -> "w1t0". Splits within one tab collapse to the same key. */
+/**
+ * "w1t0p0:2C35EA6B-..." -> "w1t0". Splits within one tab collapse to the same key.
+ *
+ * The pane UUID has to be dropped, because splits in one tab each carry their own — the
+ * indices are the only part that identifies the tab. iTerm reuses those indices across
+ * restarts, so a state file that outlives its terminal collides with a live session and
+ * can shadow it here. The engine's reaping is what keeps such files out of the arbitration.
+ */
 export function tabKey(state: SessionState): string {
   const m = /^(w\d+t\d+)p\d+:/.exec(state.itermSessionId ?? '');
   if (m && m[1]) return m[1];
@@ -46,25 +53,36 @@ export class Painter {
   paint(targets: PaintTarget[]): number {
     if (!this.cfg.renderTabColor) return 0;
 
-    // Pick one winner per tab.
-    const winners = new Map<string, PaintTarget>();
+    // Group by tab, dropping ttys the sink has already given up on. A dead device that
+    // stayed in the running would win the tab on urgency and then silently paint nothing,
+    // leaving its live neighbours in the same tab unpainted for the rest of the session.
+    const groups = new Map<string, PaintTarget[]>();
     for (const t of targets) {
-      if (!t.state.tty) continue;
+      if (!t.state.tty || this.sink.isDead(t.state.tty)) continue;
       const key = tabKey(t.state);
-      const current = winners.get(key);
-      if (!current || URGENCY[t.reading.state] > URGENCY[current.reading.state]) {
-        winners.set(key, t);
-      }
+      const group = groups.get(key);
+      if (group) group.push(t);
+      else groups.set(key, [t]);
     }
 
     let written = 0;
-    for (const [key, target] of winners) {
-      const seq = this.sequenceFor(target.reading);
+    for (const [key, group] of groups) {
+      // Most urgent first; sessionId only to keep the order stable between ticks.
+      group.sort(
+        (a, b) =>
+          URGENCY[b.reading.state] - URGENCY[a.reading.state] ||
+          a.state.sessionId.localeCompare(b.state.sessionId),
+      );
+      const seq = this.sequenceFor((group[0] as PaintTarget).reading);
       if (this.painted.get(key) === seq) continue;
-      const tty = target.state.tty as string;
-      if (this.sink.write(tty, seq)) {
-        this.painted.set(key, seq);
-        written++;
+      // Colour is a property of the tab, not the pane, so any pane in it can carry the
+      // winner's colour. Fall through the group until a write lands.
+      for (const candidate of group) {
+        if (this.sink.write(candidate.state.tty as string, seq)) {
+          this.painted.set(key, seq);
+          written++;
+          break;
+        }
       }
     }
     return written;

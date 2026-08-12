@@ -11,6 +11,7 @@ import {
   writeDefaultConfig,
   writeHudLauncher,
 } from './install.js';
+import { processAlive } from './proc.js';
 import { hudPayload } from './render/hud.js';
 import { listStates, readState } from './state.js';
 
@@ -87,6 +88,9 @@ async function main(): Promise<void> {
             project: s.projectLabel,
             tty: s.tty,
             itermSessionId: s.itermSessionId,
+            ownerPid: s.ownerPid,
+            // False here means the daemon will reap this state file on its next tick.
+            ownerAlive: s.ownerPid === null ? null : processAlive(s.ownerPid),
             ...evaluate(s, cfg, now),
           })),
           null,

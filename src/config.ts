@@ -9,6 +9,7 @@ export const DEFAULT_CONFIG: Config = {
   coldRetentionSeconds: 600,
   stuckHotSeconds: 90,
   idleExitSeconds: 60,
+  staleStateSeconds: 86400,
   renderTabColor: true,
   colors: {
     HOT: '#4C8FD8',
@@ -60,6 +61,7 @@ export function loadConfig(path: string = configFile()): Config {
     coldRetentionSeconds: num('coldRetentionSeconds', 0),
     stuckHotSeconds: num('stuckHotSeconds', 1),
     idleExitSeconds: num('idleExitSeconds', 5),
+    staleStateSeconds: num('staleStateSeconds', 60),
     renderTabColor: bool('renderTabColor'),
     colors,
   };

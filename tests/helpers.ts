@@ -65,6 +65,7 @@ export function sessionState(over: Partial<SessionState> = {}): SessionState {
     tty: '/dev/ttys999',
     transcriptPath: null,
     projectLabel: 'proj',
+    ownerPid: null,
     active: false,
     lastRequestAt: null,
     ttlSeconds: null,
