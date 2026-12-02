@@ -32,6 +32,11 @@ export function tabKey(state: SessionState): string {
   return `tty:${state.tty ?? 'unknown'}`;
 }
 
+/** Which session held a tty. A different binding on the same device means a new pane. */
+function bindingKey(state: SessionState): string {
+  return `${state.sessionId}:${state.ownerPid ?? '-'}`;
+}
+
 export interface PaintTarget {
   state: SessionState;
   reading: Reading;
@@ -40,6 +45,8 @@ export interface PaintTarget {
 export class Painter {
   /** tabKey -> the exact sequence last written, so unchanged state writes nothing. */
   private painted = new Map<string, string>();
+  /** tty -> the binding whose write failed on it. */
+  private diedUnder = new Map<string, string>();
 
   constructor(
     private sink: Sink,
@@ -56,6 +63,19 @@ export class Painter {
     // Group by tab, dropping ttys the sink has already given up on. A dead device that
     // stayed in the running would win the tab on urgency and then silently paint nothing,
     // leaving its live neighbours in the same tab unpainted for the rest of the session.
+    //
+    // A device that failed under one binding and is now claimed by another is a new pane
+    // that macOS gave the freed name to. Give it a fresh chance before grouping.
+    for (const t of targets) {
+      const tty = t.state.tty;
+      if (!tty || !this.sink.isDead(tty)) continue;
+      const died = this.diedUnder.get(tty);
+      if (died !== undefined && died !== bindingKey(t.state)) {
+        this.sink.revive(tty);
+        this.diedUnder.delete(tty);
+      }
+    }
+
     const groups = new Map<string, PaintTarget[]>();
     for (const t of targets) {
       if (!t.state.tty || this.sink.isDead(t.state.tty)) continue;
@@ -78,11 +98,13 @@ export class Painter {
       // Colour is a property of the tab, not the pane, so any pane in it can carry the
       // winner's colour. Fall through the group until a write lands.
       for (const candidate of group) {
-        if (this.sink.write(candidate.state.tty as string, seq)) {
+        const tty = candidate.state.tty as string;
+        if (this.sink.write(tty, seq)) {
           this.painted.set(key, seq);
           written++;
           break;
         }
+        this.diedUnder.set(tty, bindingKey(candidate.state));
       }
     }
     return written;
@@ -102,6 +124,12 @@ export class Painter {
     this.painted.delete(key);
   }
 
+  /**
+   * Drop what was last painted for a tab, so the next paint writes again. Needed whenever
+   * something else may have changed the tab: the SessionEnd hook writes its own reset, and
+   * a new session in the same tab whose first state matches the old one would otherwise be
+   * skipped as "unchanged" and left unpainted.
+   */
   forget(state: SessionState): void {
     this.painted.delete(tabKey(state));
   }

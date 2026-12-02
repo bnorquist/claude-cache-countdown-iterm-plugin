@@ -258,3 +258,54 @@ test('cleanup', () => {
   const dir = process.env.CLAUDE_CONFIG_DIR;
   if (dir) rmSync(dir, { recursive: true, force: true });
 });
+
+test('a new session in the same tab is painted even when its colour matches the ended one', async () => {
+  // Exit claude and start it again in the same tab: SessionEnd resets the tab and deletes
+  // the state, then the new session reaches the same state the old one was painted with.
+  const home = tmpHome();
+  const sink = new MemorySink();
+  const engine = new Engine(cfg, sink);
+  const tty = '/dev/ttys920';
+  const record = assistantRecord({ timestamp: new Date(T0).toISOString(), ttl: '1h' });
+
+  patchState('first', {
+    transcriptPath: writeTranscript(home, 'first.jsonl', record),
+    itermSessionId: 'w1t0p0:AAA',
+    tty,
+    ownerPid: process.pid,
+  });
+  assert.equal((await engine.tick(T0 + 1_000)).written, 1);
+
+  deleteState('first'); // SessionEnd
+  await engine.tick(T0 + 2_000);
+
+  patchState('second', {
+    transcriptPath: writeTranscript(home, 'second.jsonl', record),
+    itermSessionId: 'w1t0p0:AAA',
+    tty,
+    ownerPid: process.pid,
+  });
+  assert.equal((await engine.tick(T0 + 3_000)).written, 1, 'the new session is painted');
+});
+
+test('the fd of a departed session is released, unless another live session uses the tty', async () => {
+  const home = tmpHome();
+  const sink = new MemorySink();
+  const engine = new Engine(cfg, sink);
+  const record = assistantRecord({ timestamp: new Date(T0).toISOString(), ttl: '1h' });
+  for (const [id, tty] of [['a', '/dev/ttys930'], ['b', '/dev/ttys931'], ['c', '/dev/ttys931']]) {
+    patchState(id as string, {
+      transcriptPath: writeTranscript(home, `${id}.jsonl`, record),
+      itermSessionId: `w1t${id === 'a' ? 0 : 1}p0:X`,
+      tty,
+      ownerPid: process.pid,
+    });
+  }
+  await engine.tick(T0 + 1_000);
+
+  deleteState('a');
+  deleteState('b');
+  await engine.tick(T0 + 2_000);
+
+  assert.deepEqual(sink.closed, ['/dev/ttys930'], 'c still holds ttys931');
+});
