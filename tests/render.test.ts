@@ -222,3 +222,49 @@ test('clear resets the tab and forgets it, so the next paint writes again', () =
   assert.equal(sink.writes.at(-1)?.data, tabColorResetSeq());
   assert.equal(painter.paint([t]), 1);
 });
+
+test('a tty that died under one session is painted again when a new session binds it', () => {
+  // macOS frees a tty name once its last fd closes and hands it to the next pane it opens.
+  // A permanent "dead" mark would leave that new pane unpainted for the life of the daemon.
+  // This sink behaves like TtySink: a device is only known dead after a write to it fails.
+  const broken = new Set<string>();
+  const sink = new MemorySink();
+  const write = sink.write.bind(sink);
+  sink.write = (tty, data) => {
+    if (broken.has(tty)) {
+      sink.dead.add(tty);
+      return false;
+    }
+    return write(tty, data);
+  };
+  const painter = new Painter(sink, cfg);
+  const tty = '/dev/ttys300';
+
+  const old = target({ sessionId: 'old', ownerPid: 111, itermSessionId: 'w1t0p0:OLD', tty });
+  broken.add(tty); // the old pane closed
+  assert.equal(painter.paint([old]), 0);
+  assert.equal(sink.isDead(tty), true);
+
+  // Same binding again: still dead, nothing tried.
+  assert.equal(painter.paint([old]), 0);
+  assert.equal(sink.isDead(tty), true);
+
+  // A new pane got the freed name, and a new session bound it.
+  broken.delete(tty);
+  const fresh = target({ sessionId: 'new', ownerPid: 222, itermSessionId: 'w1t3p0:NEW', tty });
+  assert.equal(painter.paint([fresh]), 1, 'the new pane is painted');
+  assert.equal(sink.writes.at(-1)?.tty, tty);
+  assert.equal(sink.isDead(tty), false);
+});
+
+test('forget makes the next paint write the same colour again', () => {
+  // The SessionEnd hook resets the tab behind the painter's back. A new session in that tab
+  // whose first state matches the old one must still be written.
+  const sink = new MemorySink();
+  const painter = new Painter(sink, cfg);
+  const first = target({ sessionId: 'a' });
+  assert.equal(painter.paint([first]), 1);
+  painter.forget(first.state);
+  const second = target({ sessionId: 'b' });
+  assert.equal(painter.paint([second]), 1);
+});

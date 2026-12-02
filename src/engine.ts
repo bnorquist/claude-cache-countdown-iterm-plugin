@@ -42,11 +42,12 @@ export interface TickSummary {
 export class Engine {
   private tracked = new Map<string, Tracked>();
   private painter: Painter;
-  private lastSeenIds = new Set<string>();
+  /** Last state seen per session, so a vanished one can still be cleaned up by tty and tab. */
+  private lastSeen = new Map<string, SessionState>();
 
   constructor(
     private cfg: Config,
-    sink: Sink,
+    private sink: Sink,
   ) {
     this.painter = new Painter(sink, cfg);
   }
@@ -54,9 +55,11 @@ export class Engine {
   async tick(now: number): Promise<TickSummary> {
     let reaped = 0;
     const states: SessionState[] = [];
+    const gone: SessionState[] = [];
     for (const state of listStates()) {
       if (this.abandoned(state, now)) {
         this.reap(state);
+        gone.push(state);
         reaped++;
       } else {
         states.push(state);
@@ -64,12 +67,24 @@ export class Engine {
     }
     const seen = new Set(states.map((s) => s.sessionId));
 
-    // Sessions whose state file vanished without a SessionEnd: stop tracking them. We
-    // cannot unpaint them (their tty may be gone) beyond a best-effort attempt.
-    for (const id of this.lastSeenIds) {
-      if (!seen.has(id)) this.tracked.delete(id);
+    // Sessions whose state file vanished: SessionEnd deleted it (after writing its own
+    // reset), or it was removed by hand. Either way the tab no longer shows what we last
+    // painted, so forget that — or a new session in the same tab whose first state matches
+    // it is skipped as "unchanged" and never painted.
+    for (const [id, last] of this.lastSeen) {
+      if (seen.has(id)) continue;
+      this.tracked.delete(id);
+      this.painter.forget(last);
+      gone.push(last);
     }
-    this.lastSeenIds = seen;
+    this.lastSeen = new Map(states.map((s) => [s.sessionId, s]));
+
+    // Release the fds of departed sessions. A held fd keeps the pty allocated after its pane
+    // closes, and the write that finally fails on it is what marks the name dead.
+    const inUse = new Set(states.map((s) => s.tty).filter((t): t is string => !!t));
+    for (const state of gone) {
+      if (state.tty && !inUse.has(state.tty)) this.sink.close(state.tty);
+    }
 
     const targets: PaintTarget[] = [];
     for (const state of states) {
@@ -104,7 +119,7 @@ export class Engine {
   private reap(state: SessionState): void {
     this.painter.forget(state);
     this.tracked.delete(state.sessionId);
-    this.lastSeenIds.delete(state.sessionId);
+    this.lastSeen.delete(state.sessionId);
     deleteState(state.sessionId);
   }
 

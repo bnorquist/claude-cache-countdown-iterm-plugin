@@ -1,7 +1,7 @@
 # Testing
 
 ```bash
-npm test        # L1 + L2 + claude-hud contract + hook wrapper: 103 tests, no GUI, no tokens
+npm test        # L1 + L2 + claude-hud contract + hook wrapper: 107 tests, no GUI, no tokens
 npm run e2e     # L3: real iTerm2 — macOS + GUI only, opens and closes its own windows
 ```
 
